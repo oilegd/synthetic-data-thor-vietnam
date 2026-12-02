@@ -1,0 +1,61 @@
+# Campaign phases used to chunk the THOR record logically (column `campaign_phase`).
+#
+# Rules enforced by the loader (thor_synth.config.load_phases):
+#   * `start` / `end` are inclusive ISO dates;
+#   * phases are listed in chronological order, do not overlap and leave no gaps;
+#   * records outside every phase get the id `out_of_range`.
+# Edit freely: every stage reads this file at runtime, nothing is hard-coded.
+#
+# Important caveat: these are *North-Vietnam air-campaign* boundaries. Interdiction in
+# Laos, close air support in South Vietnam and the bombing of Cambodia ran continuously
+# and do not stop or start at these dates. The phases are a convenient, well-documented
+# time axis, not a claim that all bombing changed at each boundary.
+#
+# Sources for the boundary dates:
+#  [1] Operation Rolling Thunder began 2 March 1965; President Johnson announced the
+#      bombing halt over North Vietnam on 31 October 1968, effective 1 November 1968.
+#      J. Van Staaveren, "Gradual Failure: The Air War over North Vietnam 1965-1966",
+#      Air Force History and Museums Program, 2002; Wikipedia, "Operation Rolling Thunder".
+#  [2] W. Thompson, "To Hanoi and Back: The U.S. Air Force and North Vietnam 1966-1973",
+#      Air Force History and Museums Program, 2000 (halt period, Freedom Train,
+#      Linebacker I and II).
+#  [3] Operation Freedom Train began 6 April 1972 in response to the Easter Offensive
+#      (30 March 1972) and was succeeded by Operation Linebacker (Linebacker I) on
+#      9/10 May 1972; Linebacker I ended 23 October 1972. Wikipedia, "Operation Linebacker".
+#  [4] Operation Linebacker II ran 18-29 December 1972. Wikipedia, "Operation Linebacker II".
+#  [5] Paris Peace Accords signed 27 January 1973; US bombing in Laos ended 17 April 1973
+#      and in Cambodia on 15 August 1973 (Case-Church Amendment); VNAF operations continue
+#      in the record until mid-1975.
+#
+# The THOR_Vietnam_7_31_2013 export starts on 1965-06-01, so `pre_rolling_thunder` is
+# empty for that file; it is kept so the table is complete and other exports work.
+
+phases:
+  - id: pre_rolling_thunder
+    label: "Pre-Rolling Thunder"
+    start: "1964-01-01"
+    end: "1965-03-01"
+  - id: rolling_thunder
+    label: "Rolling Thunder"
+    start: "1965-03-02"
+    end: "1968-10-31"
+  - id: post_halt
+    label: "Post-halt (1968-72)"
+    start: "1968-11-01"
+    end: "1972-04-05"
+  - id: freedom_train_linebacker_i
+    label: "Freedom Train / Linebacker I"
+    start: "1972-04-06"
+    end: "1972-10-23"
+  - id: late_1972_pause
+    label: "Oct-Dec 1972 pause"
+    start: "1972-10-24"
+    end: "1972-12-17"
+  - id: linebacker_ii
+    label: "Linebacker II"
+    start: "1972-12-18"
+    end: "1972-12-29"
+  - id: wind_down
+    label: "1973-75 wind-down"
+    start: "1972-12-30"
+    end: "1975-12-31"

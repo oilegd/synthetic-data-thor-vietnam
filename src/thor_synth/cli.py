@@ -1,0 +1,161 @@
+"""Typer CLI: ``thor ingest | describe | ml | tda | map | synth | fill | all``."""
+
+from __future__ import annotations
+
+import contextlib
+import random
+import sys
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from loguru import logger
+
+from thor_synth.config import load_config
+from thor_synth.io import progress, setup_logging
+
+for _stream in (sys.stdout, sys.stderr):  # Windows consoles default to a legacy code page
+    with contextlib.suppress(AttributeError, ValueError):
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+
+app = typer.Typer(
+    add_completion=False,
+    no_args_is_help=True,
+    pretty_exceptions_show_locals=False,
+    help="THOR Vietnam: partitioned store, statistics, LightGBM, TDA, maps and MOSTLY AI synthetic gap filling.",
+)
+_state: dict = {}
+
+Force = Annotated[bool, typer.Option("--force", "-f", help="Re-run even if outputs exist.")]
+
+
+@app.callback()
+def main(
+    config: Annotated[
+        list[Path] | None,
+        typer.Option(
+            "--config", "-c", help="Extra YAML merged on top of config/default.yaml (repeatable)."
+        ),
+    ] = None,
+    set_: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--set", "-s", help="Dot-list override, e.g. ml.sample_size=100000 (repeatable)."
+        ),
+    ] = None,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
+) -> None:
+    cfg = load_config(config, set_)
+    setup_logging(cfg, "DEBUG" if verbose else "INFO")
+    _state["cfg"] = cfg
+
+
+def _cfg():
+    return _state["cfg"]
+
+
+@app.command()
+def ingest(force: Force = False) -> None:
+    """Sanitise, clean and Hive-partition the raw CSV; manifest, gaps, schema.md."""
+    from thor_synth import ingest as stage
+
+    stage.run(_cfg(), force)
+
+
+@app.command()
+def describe(force: Force = False) -> None:
+    """Descriptive statistics as lazy aggregations: tables, figures, descriptive.md."""
+    from thor_synth import describe as stage
+
+    stage.run(_cfg(), force)
+
+
+@app.command()
+def ml(force: Force = False) -> None:
+    """LightGBM multiclass study with time-based split, Optuna and SHAP."""
+    from thor_synth import ml as stage
+
+    stage.run(_cfg(), force)
+
+
+@app.command()
+def tda(force: Force = False) -> None:
+    """Monthly Vietoris-Rips persistence, topological features and a Mapper graph."""
+    from thor_synth import tda as stage
+
+    stage.run(_cfg(), force)
+
+
+@app.command("map")
+def map_(force: Force = False) -> None:
+    """Interactive lonboard map, GeoParquet export and datashader density rasters."""
+    from thor_synth import maps as stage
+
+    stage.run(_cfg(), force)
+
+
+@app.command()
+def synth(force: Force = False) -> None:
+    """Train a MOSTLY AI generator (local mode), generate, QA report and TSTR."""
+    from thor_synth import synth as stage
+
+    stage.run(_cfg(), force)
+
+
+@app.command()
+def fill(force: Force = False) -> None:
+    """Gap filling (imputation, temporal gaps, rebalancing) and real-vs-synthetic report."""
+    from thor_synth import fill as stage
+
+    stage.run(_cfg(), force)
+
+
+@app.command("all")
+def all_(force: Force = False) -> None:
+    """Run every stage in order (each one skips if its outputs are up to date)."""
+    from thor_synth import describe, fill, ingest, maps, ml, synth, tda
+
+    for name, mod in [
+        ("ingest", ingest),
+        ("describe", describe),
+        ("ml", ml),
+        ("tda", tda),
+        ("map", maps),
+        ("synth", synth),
+        ("fill", fill),
+    ]:
+        logger.info(f"===== {name} =====")
+        mod.run(_cfg(), force)
+
+
+@app.command("make-sample")
+def make_sample(
+    fraction: Annotated[float, typer.Option(help="Share of data lines to keep.")] = 0.01,
+    out: Annotated[Path, typer.Option(help="Output CSV (same raw format as the input).")] = Path(
+        "data/raw/thor_sample_1pct.csv"
+    ),
+) -> None:
+    """Write a random line sample of the raw CSV (header kept, bytes untouched)."""
+    cfg = _cfg()
+    rng = random.Random(cfg.seed)
+    src = cfg.paths.raw_csv
+    total = src.stat().st_size
+    kept = 0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(src, "rb") as fin, open(out, "wb") as fout, progress() as prog:
+        task = prog.add_task("sampling raw CSV (MB)", total=round(total / 1e6))
+        fout.write(fin.readline())
+        read = 0
+        for i, line in enumerate(fin):
+            read += len(line)
+            if i % 250_000 == 0:
+                prog.update(task, completed=round(read / 1e6))
+            if rng.random() < fraction:
+                fout.write(line)
+                kept += 1
+        prog.update(task, completed=round(total / 1e6))
+    logger.info(f"wrote {kept:,} lines to {out}")
+
+
+if __name__ == "__main__":
+    app()

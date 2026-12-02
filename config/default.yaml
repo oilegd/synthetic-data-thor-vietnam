@@ -1,0 +1,162 @@
+# thor-vietnam-synth default configuration.
+# Override with another YAML (`thor --config config/sample.yaml ...`, which is merged on top
+# of this file) or with dot-list overrides (`thor --set ml.sample_size=100000 ml`).
+
+seed: 42
+
+paths:
+  raw_csv: data/raw/THOR_Vietnam_7_31_2013.csv
+  interim_dir: data/interim          # sanitised CSV, engine benchmark scratch (git-ignored)
+  processed_dir: data/processed      # partitioned store and every derived dataset
+  reports_dir: reports               # figures/, tables/, maps/ and markdown reports live here
+  docs_dir: docs                     # schema.md is (re)generated here
+  phases_file: config/phases.yaml
+  weapon_classes_file: config/weapon_classes.yaml
+  log_dir: logs
+
+runtime:
+  duckdb_memory_limit: 6GB           # DuckDB spills to disk beyond this
+  duckdb_threads: null               # null = all cores
+
+ingest:
+  engine: auto                       # polars | duckdb | auto (benchmark both, use the faster)
+  benchmark_rows: 300000             # rows used for the quick engine benchmark; 0 disables it
+  keep_sanitized_csv: false          # delete data/interim/*.csv after a successful ingest
+  infer_schema_rows: 200000          # strided sample used to infer numeric vs string columns
+  numeric_parse_threshold: 0.995     # share of non-null values that must parse as numbers
+  # Columns never cast to numbers (codes/IDs). Columns whose values carry leading zeros
+  # (e.g. "0530") are detected automatically and also kept as strings.
+  string_columns: [SOURCEID, MFUNC, MISSIONID, TGTID, CALLSIGN, UNIT]
+  string_column_patterns:
+    - '^(TGT|TAKEOFF)(LAT|LON)(DEG|DECIMAL)'   # split degree/decimal parts, leading zeros matter
+  null_tokens: ["NULL", "N/A", "NA", "?", "UNKNOWN", "UNK"]   # after strip + upper-case
+  numeric_null_sentinels: [-1, -1.1]          # THOR uses these for "not recorded"
+  allowed_values:                              # anything else becomes null
+    PERIODOFDAY: ["D", "N", "M", "E"]
+  date_column: MSNDATE
+  date_formats: ["%Y%m%d", "%Y-%m-%d", "%m/%d/%Y"]
+  lat_column: TGTLATDD_DDD_WGS84
+  lon_column: TGTLONDDD_DDD_WGS84
+  bbox: {lat_min: 5.0, lat_max: 25.0, lon_min: 95.0, lon_max: 115.0}
+  drop_invalid_coords: false         # false = keep rows, flag them with is_valid_coord
+  compression: zstd
+  compression_level: 3
+  gaps:
+    window_months: 13                # centred rolling median used as the "expected" volume
+    low_ratio: 0.35                  # flag months with observed < low_ratio * expected
+    min_expected: 500                # ignore (month, country) cells expected below this
+    by: [TGTCOUNTRY]                 # also detect gaps per month x these columns
+    # Known *real* declines that must not be treated as under-recording (never filled).
+    ignore:
+      - {start: "1965-12-24", end: "1966-01-31", group_value: "NORTH VIETNAM",
+         reason: "37-day bombing pause over North Vietnam (24 Dec 1965 - 31 Jan 1966)"}
+      - {start: "1975-05-01", end: "1975-12-31",
+         reason: "after the fall of Saigon (30 April 1975): the decline is real"}
+
+describe:
+  top_n: 15
+  tonnage:
+    # tonnage proxy = NUMWEAPONSDELIVERED x WEAPONTYPEWEIGHT (lb) / 2000 -> short tons
+    max_weapons_per_record: 1000     # records above this are excluded (unit/entry errors)
+    ordnance_classes: [GP_BOMB, GUIDED_BOMB, CLUSTER, INCENDIARY, MINE, OTHER_BOMB, ROCKET, MISSILE]
+
+ml:
+  target: WEAPONTYPECLASS            # or MFUNC_DESC
+  sample_size: 500000
+  max_target_classes: 10             # for high-cardinality targets keep the top-k, rest -> OTHER
+  min_class_count: 50                # classes rarer than this in the sample -> OTHER
+  max_categories: 254                # per categorical feature; rarer levels -> __OTHER__
+  categorical_features: [campaign_phase, TGTCOUNTRY, TGTTYPE, AIRCRAFT_ROOT, MILSERVICE, PERIODOFDAY]
+  numeric_features: [TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84]
+  date_features: [year, month, dayofweek]
+  split:
+    train_end_year: 1970             # train: year <= 1970
+    valid_year: 1971                 # validation (early stopping, Optuna): 1971
+    test_start_year: 1972            # test: year >= 1972
+  lgbm:
+    n_estimators: 3000
+    learning_rate: 0.05
+    num_leaves: 63
+    min_child_samples: 50
+    subsample: 0.8
+    subsample_freq: 1
+    colsample_bytree: 0.8
+    reg_lambda: 1.0
+    max_cat_to_onehot: 8
+    cat_smooth: 10
+    verbose: -1
+  early_stopping_rounds: 100
+  optuna:
+    n_trials: 30
+    timeout_seconds: 900
+    n_estimators: 600                # cheaper boosting budget inside the search
+  shap_sample: 5000
+
+tda:
+  crs: "EPSG:32648"                  # UTM zone 48N, metres
+  max_points: 3000
+  sampling: fps                      # fps (farthest point / maxmin) | random
+  dedup_grid_m: 500                  # snap to this grid and drop duplicates before sampling
+  min_points: 50                     # months with fewer distinct points are skipped
+  max_edge_length_km: 200            # Vietoris-Rips threshold
+  significance_km: 10                # H1 bars with lifetime >= this count as significant
+  n_threads: -1
+  mapper:
+    sample_size: 20000
+    n_intervals: 12
+    overlap_frac: 0.35
+    eps: 0.35                        # DBSCAN eps in standardised feature space
+    min_samples: 8
+  regression:
+    enabled: true
+    n_splits: 5
+
+maps:
+  color_by: weapon_group             # weapon_group | campaign_phase
+  lonboard_max_points: 1500000       # points in the all-years HTML (stratified by year if more)
+  per_phase_max_points: 400000
+  raster_width: 1400
+  raster_height: 1400
+  basemap: contextily                # contextily | none (falls back to none when offline)
+  extent: {lat_min: 8.0, lat_max: 23.5, lon_min: 100.0, lon_max: 110.5}
+
+synth:
+  sample_size: 200000
+  holdout_frac: 0.2
+  generator_name: thor-vietnam
+  model: MOSTLY_AI/Small
+  max_training_time: 20              # minutes (wall-clock cap for the CPU laptop)
+  max_epochs: 100
+  max_sample_size: null
+  value_protection: false            # public, non-personal historical data; keep true categories
+  batch_size: null
+  local_dir: data/interim/mostlyai   # MOSTLY AI local-mode home (generators, jobs)
+  categorical_columns: [campaign_phase, TGTCOUNTRY, TGTTYPE, AIRCRAFT_ROOT, MILSERVICE, WEAPONTYPECLASS, WEAPONTYPE, PERIODOFDAY, MFUNC_DESC]
+  numeric_columns: [NUMWEAPONSDELIVERED]
+  # Date is modelled as three columns so that unseen (year, month) combinations can be
+  # seeded during temporal gap filling; coordinates are modelled as one LAT_LONG column.
+  qa:
+    enabled: true
+    max_sample_size_accuracy: 100000
+    max_sample_size_embeddings: 10000
+
+fill:
+  impute:
+    enabled: true
+    max_rows_per_target: 50000       # cap per target (sampled, stratified by partition); null = all
+    targets:
+      - name: missing_weapon_class
+        where: "WEAPONTYPECLASS IS NULL AND NUMWEAPONSDELIVERED > 0"
+        columns: [WEAPONTYPECLASS, WEAPONTYPE]
+      - name: invalid_coords
+        where: "NOT is_valid_coord AND TGTCOUNTRY IS NOT NULL"
+        columns: [LATLON]
+  temporal:
+    enabled: true
+    max_rows: 100000                 # cap on generated records across all flagged gaps
+    levels: [month, month_country]
+  rebalance:
+    enabled: true
+    column: WEAPONTYPECLASS
+    min_share: 0.02                  # classes below this share are topped up to it
+    max_rows: 20000

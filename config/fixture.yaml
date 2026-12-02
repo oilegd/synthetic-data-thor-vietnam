@@ -1,0 +1,38 @@
+# Tiny fake fixture (tests/fixtures/thor_fixture.csv): a smoke test of every stage in seconds.
+paths:
+  raw_csv: tests/fixtures/thor_fixture.csv
+  interim_dir: data/fixture/interim
+  processed_dir: data/fixture/processed
+  reports_dir: reports/fixture
+  docs_dir: reports/fixture/docs
+ingest:
+  benchmark_rows: 500
+  infer_schema_rows: 2000
+  gaps: {min_expected: 5}
+ml:
+  sample_size: 2000
+  min_class_count: 5
+  optuna: {n_trials: 3, timeout_seconds: 30, n_estimators: 50}
+  early_stopping_rounds: 10
+  shap_sample: 200
+tda:
+  max_points: 200
+  min_points: 5
+  mapper: {sample_size: 1000, n_intervals: 5, min_samples: 3}
+  regression: {n_splits: 3}
+maps:
+  lonboard_max_points: 2000
+  per_phase_max_points: 1000
+  raster_width: 300
+  raster_height: 300
+  basemap: none
+synth:
+  sample_size: 1500
+  max_training_time: 0.5
+  max_epochs: 2
+  local_dir: data/fixture/interim/mostlyai
+  qa: {enabled: false}
+fill:
+  impute: {max_rows_per_target: 100}
+  temporal: {max_rows: 200}
+  rebalance: {max_rows: 100}

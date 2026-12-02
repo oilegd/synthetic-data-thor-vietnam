@@ -1,0 +1,20 @@
+# data (raw data is never committed; see README "Download the data")
+data/
+!data/.gitkeep
+logs/
+# generated reports for the sample/fixture profiles
+reports/sample/
+reports/fixture/
+# python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
+# MOSTLY AI local mode artefacts
+.mostlyai/
+mostlyai_local/

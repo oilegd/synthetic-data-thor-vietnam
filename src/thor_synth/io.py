@@ -1,0 +1,269 @@
+"""Shared I/O helpers: logging, partitioned readers, sampling, stage markers, tables."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sys
+import time
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+import polars as pl
+from loguru import logger
+from rich.console import Console
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    Progress,
+    TextColumn,
+    TimeElapsedColumn,
+    TimeRemainingColumn,
+)
+
+from thor_synth.config import Settings
+
+console = Console(stderr=True)
+
+HIVE_SCHEMA = {"year": pl.Int16, "month": pl.Int8}
+ID_COL = "RECORD_ID"
+SYNTH_FLAG_COLS = ["is_synthetic", "fill_mode", "filled_columns", "source_record_id"]
+
+
+# --------------------------------------------------------------------------- logging
+def setup_logging(cfg: Settings | None = None, level: str = "INFO") -> None:
+    """Route loguru through the shared rich console (so progress bars stay intact)."""
+    logger.remove()
+    logger.add(
+        lambda m: console.print(m, end="", markup=False, highlight=False, soft_wrap=True),
+        level=level,
+        format="<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | {message}",
+        colorize=False,
+    )
+    if cfg is not None:
+        cfg.paths.log_dir.mkdir(parents=True, exist_ok=True)
+        logger.add(cfg.paths.log_dir / "thor.log", level="DEBUG", rotation="20 MB", enqueue=False)
+
+
+def progress() -> Progress:
+    return Progress(
+        TextColumn("[bold]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        TimeRemainingColumn(),
+        console=console,
+        transient=False,
+    )
+
+
+@contextmanager
+def timed(label: str) -> Iterator[dict[str, float]]:
+    out: dict[str, float] = {}
+    t0 = time.perf_counter()
+    try:
+        yield out
+    finally:
+        out["seconds"] = time.perf_counter() - t0
+        logger.info(f"{label}: {out['seconds']:.1f}s")
+
+
+# --------------------------------------------------------------------------- stage markers
+def _marker(cfg: Settings, stage: str) -> Path:
+    return cfg.paths.stages_dir / f"{stage}.json"
+
+
+def stage_done(cfg: Settings, stage: str, outputs: Iterable[Path], force: bool) -> bool:
+    """Return True (and log) if the stage can be skipped.
+
+    A stage is skipped when its marker exists and every declared output exists, unless
+    ``force`` is set. If the stage's config section changed since the marker was written a
+    warning is logged (outputs are still reused; pass --force to rebuild).
+    """
+    outputs = list(outputs)
+    marker = _marker(cfg, stage)
+    if force or not marker.exists():
+        return False
+    missing = [p for p in outputs if not Path(p).exists()]
+    if missing:
+        logger.info(f"[{stage}] outputs missing ({missing[0].name} ...), re-running")
+        return False
+    meta = json.loads(marker.read_text())
+    current = cfg.section_hash(*meta.get("sections", []))
+    if meta.get("config_hash") != current:
+        logger.warning(
+            f"[{stage}] outputs exist but were produced with a different config "
+            f"({meta.get('config_hash')} != {current}); reusing them. Use --force to rebuild."
+        )
+    logger.info(f"[{stage}] up to date (finished {meta.get('finished')}); skipping. Use --force.")
+    return True
+
+
+def mark_stage(cfg: Settings, stage: str, sections: Sequence[str], **extra: Any) -> None:
+    marker = _marker(cfg, stage)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "stage": stage,
+        "finished": dt.datetime.now().isoformat(timespec="seconds"),
+        "sections": list(sections),
+        "config_hash": cfg.section_hash(*sections),
+        **extra,
+    }
+    marker.write_text(json.dumps(meta, indent=2, default=str))
+
+
+# --------------------------------------------------------------------------- readers
+def require(path: Path, hint: str) -> None:
+    if not Path(path).exists():
+        logger.error(f"Missing input {path}. {hint}")
+        sys.exit(2)
+
+
+def scan_thor(cfg: Settings) -> pl.LazyFrame:
+    """Lazy view over the Hive-partitioned processed store (``year=YYYY/month=MM``)."""
+    require(cfg.paths.thor_dir, "Run `thor ingest` first.")
+    return pl.scan_parquet(
+        cfg.paths.thor_dir,
+        hive_partitioning=True,
+        hive_schema=HIVE_SCHEMA,
+    )
+
+
+def list_partitions(root: Path) -> list[tuple[int, int, Path]]:
+    """Return ``(year, month, directory)`` for every Hive partition under ``root``."""
+    parts = []
+    for ydir in sorted(Path(root).glob("year=*")):
+        for mdir in sorted(ydir.glob("month=*")):
+            parts.append((int(ydir.name.split("=")[1]), int(mdir.name.split("=")[1]), mdir))
+    return parts
+
+
+def scan_partition(pdir: Path, year: int, month: int) -> pl.LazyFrame:
+    return pl.scan_parquet(pdir / "*.parquet").with_columns(
+        pl.lit(year, pl.Int16).alias("year"), pl.lit(month, pl.Int8).alias("month")
+    )
+
+
+def scan_filled(cfg: Settings) -> pl.LazyFrame:
+    require(cfg.paths.filled_dir, "Run `thor fill` first.")
+    return pl.scan_parquet(cfg.paths.filled_dir, hive_partitioning=True, hive_schema=HIVE_SCHEMA)
+
+
+View = Literal["real", "augmented", "synthetic", "all"]
+
+
+def view(lf: pl.LazyFrame, kind: View) -> pl.LazyFrame:
+    """Select a consistent subset of the filled store.
+
+    * ``real``      - original records only (``is_synthetic == False``)
+    * ``augmented`` - best-estimate dataset: originals that were *not* superseded by an
+      imputed copy, plus imputed copies and temporal-gap records (rebalancing rows excluded,
+      they only exist for the ML demo). No record is counted twice.
+    * ``synthetic`` - every synthetic row
+    * ``all``       - everything (only for audits; double counts imputed records)
+    """
+    if kind == "real":
+        return lf.filter(~pl.col("is_synthetic"))
+    if kind == "synthetic":
+        return lf.filter(pl.col("is_synthetic"))
+    if kind == "augmented":
+        return lf.filter(
+            (~pl.col("is_synthetic") & ~pl.col("has_imputed_version"))
+            | (pl.col("is_synthetic") & pl.col("fill_mode").is_in(["impute", "temporal_gap"]))
+        )
+    return lf
+
+
+def stratified_sample(
+    cfg: Settings,
+    n: int,
+    columns: Sequence[str] | None = None,
+    where: pl.Expr | None = None,
+    seed: int | None = None,
+    root: Path | None = None,
+) -> pl.DataFrame:
+    """Proportional stratified sample, drawn partition by partition (bounded memory).
+
+    Each (year, month) partition contributes ``round(n * rows_p / rows_total)`` rows, so
+    the temporal distribution of the full data is preserved and at most one partition is
+    held in memory at a time.
+    """
+    seed = cfg.seed if seed is None else seed
+    root = root or cfg.paths.thor_dir
+    parts = list_partitions(root)
+    if not parts:
+        raise FileNotFoundError(f"no partitions under {root}")
+    cols = list(columns) if columns else None
+
+    def _lf(pdir: Path, y: int, m: int) -> pl.LazyFrame:
+        lf = scan_partition(pdir, y, m)
+        if where is not None:
+            lf = lf.filter(where)
+        return lf
+
+    counts = []
+    for pdir, y, m in ((p, y, m) for y, m, p in parts):
+        counts.append(_lf(pdir, y, m).select(pl.len()).collect().item())
+    total = int(sum(counts))
+    if total == 0:
+        return pl.DataFrame()
+    frac = min(1.0, n / total)
+    rng = np.random.default_rng(seed)
+    out = []
+    with progress() as prog:
+        task = prog.add_task("sampling partitions", total=len(parts))
+        for (y, m, pdir), cnt in zip(parts, counts, strict=True):
+            prog.advance(task)
+            k = round(cnt * frac)
+            if k == 0:
+                continue
+            lf = _lf(pdir, y, m)
+            if cols:
+                lf = lf.select([c for c in cols if c in lf.collect_schema().names()])
+            df = lf.collect()
+            if k < df.height:
+                df = df.sample(n=k, seed=int(rng.integers(0, 2**31 - 1)))
+            out.append(df)
+    res = pl.concat(out, how="diagonal_relaxed")
+    logger.info(f"stratified sample: {res.height:,} of {total:,} rows ({frac:.2%})")
+    return res
+
+
+# --------------------------------------------------------------------------- writers
+def write_table(df: pl.DataFrame, path: Path, float_precision: int = 4) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.write_csv(path, float_precision=float_precision)
+    logger.debug(f"wrote {path} ({df.height} rows)")
+    return path
+
+
+def write_json(obj: Any, path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2, default=_json_default))
+    return path
+
+
+def _json_default(o: Any) -> Any:
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    if isinstance(o, (dt.date, dt.datetime, Path)):
+        return str(o)
+    raise TypeError(type(o))
+
+
+def dir_size_mb(path: Path) -> float:
+    return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file()) / 1e6
+
+
+def rel(path: Path, start: Path) -> str:
+    """Relative POSIX path for markdown links."""
+    import os
+
+    return Path(os.path.relpath(path, start)).as_posix()

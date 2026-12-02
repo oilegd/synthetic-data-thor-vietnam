@@ -1,0 +1,34 @@
+# 1% random line sample of the raw CSV (create it with `thor make-sample`).
+# Outputs go to data/sample/ and reports/sample/ so they never overwrite full-data results.
+paths:
+  raw_csv: data/raw/thor_sample_1pct.csv
+  interim_dir: data/sample/interim
+  processed_dir: data/sample/processed
+  reports_dir: reports/sample
+  docs_dir: reports/sample/docs
+ingest:
+  benchmark_rows: 20000
+  infer_schema_rows: 20000
+  gaps: {min_expected: 20}
+ml:
+  sample_size: 40000
+  optuna: {n_trials: 8, timeout_seconds: 120, n_estimators: 300}
+  shap_sample: 1000
+tda:
+  max_points: 1000
+  min_points: 30
+  mapper: {sample_size: 5000}
+maps:
+  lonboard_max_points: 50000
+  per_phase_max_points: 20000
+  raster_width: 700
+  raster_height: 700
+synth:
+  sample_size: 20000
+  max_training_time: 3
+  local_dir: data/sample/interim/mostlyai
+  qa: {max_sample_size_accuracy: 10000, max_sample_size_embeddings: 2000}
+fill:
+  impute: {max_rows_per_target: 2000}
+  temporal: {max_rows: 5000}
+  rebalance: {max_rows: 2000}

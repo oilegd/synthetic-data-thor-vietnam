@@ -1,0 +1,402 @@
+"""Configuration loading and validation.
+
+`config/default.yaml` is the single source of truth. Additional YAML files are merged on top
+(OmegaConf), then dot-list overrides (``key.sub=value``), and the result is validated with
+pydantic so that typos fail loudly instead of silently falling back to defaults.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import itertools
+import json
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from omegaconf import OmegaConf
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG = REPO_ROOT / "config" / "default.yaml"
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# --------------------------------------------------------------------------- sections
+class PathsCfg(_Strict):
+    raw_csv: Path
+    interim_dir: Path
+    processed_dir: Path
+    reports_dir: Path
+    docs_dir: Path
+    phases_file: Path
+    weapon_classes_file: Path
+    log_dir: Path
+
+    # Derived locations (kept here so every module agrees on them).
+    @property
+    def thor_dir(self) -> Path:
+        return self.processed_dir / "thor"
+
+    @property
+    def quarantine_dir(self) -> Path:
+        return self.processed_dir / "thor_quarantine"
+
+    @property
+    def filled_dir(self) -> Path:
+        return self.processed_dir / "thor_filled"
+
+    @property
+    def synth_dir(self) -> Path:
+        return self.processed_dir / "synth"
+
+    @property
+    def models_dir(self) -> Path:
+        return self.processed_dir / "models"
+
+    @property
+    def tda_dir(self) -> Path:
+        return self.processed_dir / "tda"
+
+    @property
+    def stages_dir(self) -> Path:
+        return self.processed_dir / "_stages"
+
+    @property
+    def figures_dir(self) -> Path:
+        return self.reports_dir / "figures"
+
+    @property
+    def tables_dir(self) -> Path:
+        return self.reports_dir / "tables"
+
+    @property
+    def maps_dir(self) -> Path:
+        return self.reports_dir / "maps"
+
+
+class RuntimeCfg(_Strict):
+    duckdb_memory_limit: str = "6GB"
+    duckdb_threads: int | None = None
+
+
+class BBox(_Strict):
+    lat_min: float
+    lat_max: float
+    lon_min: float
+    lon_max: float
+
+
+class GapIgnore(_Strict):
+    start: dt.date
+    end: dt.date
+    reason: str
+    group_value: str | None = None  # None = applies to the month level and every group
+
+
+class GapsCfg(_Strict):
+    window_months: int = 13
+    low_ratio: float = 0.35
+    min_expected: int = 500
+    by: list[str] = Field(default_factory=list)
+    ignore: list[GapIgnore] = Field(default_factory=list)
+
+
+class IngestCfg(_Strict):
+    engine: Literal["polars", "duckdb", "auto"] = "auto"
+    benchmark_rows: int = 300_000
+    keep_sanitized_csv: bool = False
+    infer_schema_rows: int = 200_000
+    numeric_parse_threshold: float = 0.995
+    string_columns: list[str] = Field(default_factory=list)
+    string_column_patterns: list[str] = Field(default_factory=list)
+    null_tokens: list[str] = Field(default_factory=list)
+    numeric_null_sentinels: list[float] = Field(default_factory=list)
+    allowed_values: dict[str, list[str]] = Field(default_factory=dict)
+    date_column: str = "MSNDATE"
+    date_formats: list[str]
+    lat_column: str
+    lon_column: str
+    bbox: BBox
+    drop_invalid_coords: bool = False
+    compression: str = "zstd"
+    compression_level: int = 3
+    gaps: GapsCfg = Field(default_factory=GapsCfg)
+
+
+class TonnageCfg(_Strict):
+    max_weapons_per_record: int = 1000
+    ordnance_classes: list[str]
+
+
+class DescribeCfg(_Strict):
+    top_n: int = 15
+    tonnage: TonnageCfg
+
+
+class SplitCfg(_Strict):
+    train_end_year: int = 1970
+    valid_year: int = 1971
+    test_start_year: int = 1972
+
+
+class OptunaCfg(_Strict):
+    n_trials: int = 30
+    timeout_seconds: int = 900
+    n_estimators: int = 600
+
+
+class MLCfg(_Strict):
+    target: str = "WEAPONTYPECLASS"
+    sample_size: int = 500_000
+    max_target_classes: int = 10
+    min_class_count: int = 50
+    max_categories: int = 254
+    categorical_features: list[str]
+    numeric_features: list[str]
+    date_features: list[str]
+    split: SplitCfg = Field(default_factory=SplitCfg)
+    lgbm: dict[str, Any] = Field(default_factory=dict)
+    early_stopping_rounds: int = 100
+    optuna: OptunaCfg = Field(default_factory=OptunaCfg)
+    shap_sample: int = 5000
+
+
+class MapperCfg(_Strict):
+    sample_size: int = 20_000
+    n_intervals: int = 12
+    overlap_frac: float = 0.35
+    eps: float = 0.35
+    min_samples: int = 8
+
+
+class TdaRegressionCfg(_Strict):
+    enabled: bool = True
+    n_splits: int = 5
+
+
+class TdaCfg(_Strict):
+    crs: str = "EPSG:32648"
+    max_points: int = 3000
+    sampling: Literal["fps", "random"] = "fps"
+    dedup_grid_m: float = 500.0
+    min_points: int = 50
+    max_edge_length_km: float = 200.0
+    significance_km: float = 10.0
+    n_threads: int = -1
+    mapper: MapperCfg = Field(default_factory=MapperCfg)
+    regression: TdaRegressionCfg = Field(default_factory=TdaRegressionCfg)
+
+
+class MapsCfg(_Strict):
+    color_by: Literal["weapon_group", "campaign_phase"] = "weapon_group"
+    lonboard_max_points: int = 1_500_000
+    per_phase_max_points: int = 400_000
+    raster_width: int = 1400
+    raster_height: int = 1400
+    basemap: Literal["contextily", "none"] = "contextily"
+    extent: BBox
+
+
+class QaCfg(_Strict):
+    enabled: bool = True
+    max_sample_size_accuracy: int = 100_000
+    max_sample_size_embeddings: int = 10_000
+
+
+class SynthCfg(_Strict):
+    sample_size: int = 200_000
+    holdout_frac: float = 0.2
+    generator_name: str = "thor-vietnam"
+    model: str = "MOSTLY_AI/Small"
+    max_training_time: float = 20
+    max_epochs: float = 100
+    max_sample_size: int | None = None
+    value_protection: bool = False
+    batch_size: int | None = None
+    local_dir: Path = Path("data/interim/mostlyai")
+    categorical_columns: list[str]
+    numeric_columns: list[str]
+    qa: QaCfg = Field(default_factory=QaCfg)
+
+
+class ImputeTarget(_Strict):
+    name: str
+    where: str
+    columns: list[str]
+
+
+class ImputeCfg(_Strict):
+    enabled: bool = True
+    max_rows_per_target: int | None = 50_000
+    targets: list[ImputeTarget] = Field(default_factory=list)
+
+
+class TemporalCfg(_Strict):
+    enabled: bool = True
+    max_rows: int = 100_000
+    levels: list[Literal["month", "month_country"]] = Field(default_factory=lambda: ["month"])
+
+
+class RebalanceCfg(_Strict):
+    enabled: bool = True
+    column: str = "WEAPONTYPECLASS"
+    min_share: float = 0.02
+    max_rows: int = 20_000
+
+
+class FillCfg(_Strict):
+    impute: ImputeCfg = Field(default_factory=ImputeCfg)
+    temporal: TemporalCfg = Field(default_factory=TemporalCfg)
+    rebalance: RebalanceCfg = Field(default_factory=RebalanceCfg)
+
+
+# --------------------------------------------------------------------------- phases
+class Phase(_Strict):
+    id: str
+    label: str
+    start: dt.date
+    end: dt.date
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Phase:
+        if self.end < self.start:
+            raise ValueError(f"phase {self.id}: end {self.end} is before start {self.start}")
+        return self
+
+
+class PhaseTable(_Strict):
+    phases: list[Phase]
+
+    @field_validator("phases")
+    @classmethod
+    def _contiguous(cls, phases: list[Phase]) -> list[Phase]:
+        if not phases:
+            raise ValueError("phases.yaml must define at least one phase")
+        ids = [p.id for p in phases]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"duplicate phase ids: {ids}")
+        for prev, nxt in itertools.pairwise(phases):
+            if nxt.start != prev.end + dt.timedelta(days=1):
+                raise ValueError(
+                    f"phases must be contiguous and non-overlapping: {prev.id} ends "
+                    f"{prev.end}, {nxt.id} starts {nxt.start}"
+                )
+        return phases
+
+    @property
+    def ids(self) -> list[str]:
+        return [p.id for p in self.phases]
+
+    @property
+    def labels(self) -> dict[str, str]:
+        return {p.id: p.label for p in self.phases}
+
+
+OUT_OF_RANGE_PHASE = "out_of_range"
+
+
+# --------------------------------------------------------------------------- weapon classes
+class WeaponRule(_Strict):
+    model_config = ConfigDict(extra="forbid")
+    class_: str = Field(alias="class")
+    pattern: str
+
+
+class WeaponClassTable(_Strict):
+    unknown_values: list[str] = Field(default_factory=list)
+    rules: list[WeaponRule]
+    code_fallback_column: str | None = None
+    code_fallback: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def classes(self) -> list[str]:
+        seen: list[str] = []
+        for c in [r.class_ for r in self.rules] + list(self.code_fallback.values()):
+            if c not in seen:
+                seen.append(c)
+        return seen
+
+
+# --------------------------------------------------------------------------- root
+class Settings(_Strict):
+    seed: int = 42
+    paths: PathsCfg
+    runtime: RuntimeCfg = Field(default_factory=RuntimeCfg)
+    ingest: IngestCfg
+    describe: DescribeCfg
+    ml: MLCfg
+    tda: TdaCfg
+    maps: MapsCfg
+    synth: SynthCfg
+    fill: FillCfg
+
+    # populated by load_config, not part of the YAML
+    _phases: PhaseTable | None = None
+    _weapons: WeaponClassTable | None = None
+
+    @property
+    def phases(self) -> PhaseTable:
+        if self._phases is None:
+            self._phases = load_phases(self.paths.phases_file)
+        return self._phases
+
+    @property
+    def weapon_classes(self) -> WeaponClassTable:
+        if self._weapons is None:
+            self._weapons = load_weapon_classes(self.paths.weapon_classes_file)
+        return self._weapons
+
+    def section_hash(self, *sections: str) -> str:
+        """Stable short hash of the given config sections (used by stage markers)."""
+        dump = self.model_dump(mode="json")
+        payload = {s: dump[s] for s in sections} if sections else dump
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def _resolve_paths(raw: dict[str, Any], root: Path) -> None:
+    for key, value in raw.get("paths", {}).items():
+        p = Path(value)
+        raw["paths"][key] = str(p if p.is_absolute() else root / p)
+    synth = raw.get("synth", {})
+    if "local_dir" in synth:
+        p = Path(synth["local_dir"])
+        synth["local_dir"] = str(p if p.is_absolute() else root / p)
+
+
+def load_config(
+    config_files: list[Path | str] | Path | str | None = None,
+    overrides: list[str] | None = None,
+    root: Path | None = None,
+) -> Settings:
+    """Load default.yaml, merge extra YAML files and dot-list overrides, validate.
+
+    Relative paths are resolved against ``root`` (default: the repository root).
+    """
+    root = Path(root) if root else REPO_ROOT
+    cfg = OmegaConf.load(DEFAULT_CONFIG)
+    if config_files is not None:
+        files = config_files if isinstance(config_files, list) else [config_files]
+        for f in files:
+            if Path(f).resolve() != DEFAULT_CONFIG.resolve():
+                cfg = OmegaConf.merge(cfg, OmegaConf.load(f))
+    if overrides:
+        cfg = OmegaConf.merge(cfg, OmegaConf.from_dotlist(list(overrides)))
+    raw = OmegaConf.to_container(cfg, resolve=True)
+    assert isinstance(raw, dict)
+    _resolve_paths(raw, root)
+    return Settings.model_validate(raw)
+
+
+def load_phases(path: Path) -> PhaseTable:
+    with open(path, encoding="utf-8") as fh:
+        return PhaseTable.model_validate(yaml.safe_load(fh))
+
+
+def load_weapon_classes(path: Path) -> WeaponClassTable:
+    with open(path, encoding="utf-8") as fh:
+        return WeaponClassTable.model_validate(yaml.safe_load(fh))

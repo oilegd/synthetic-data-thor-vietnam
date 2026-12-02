@@ -1,0 +1,50 @@
+# Derivation of WEAPONTYPECLASS.
+#
+# The Kaggle export of THOR ships a WEAPONTYPECLASS column; the original data.mil export
+# (THOR_Vietnam_7_31_2013.csv) does not. When the column is missing, ingest derives it
+# from WEAPONTYPE with the ordered regex rules below (first match wins), falling back
+# to the numeric GUNMISSILEBOMBTYPE code. If the source already has WEAPONTYPECLASS, it
+# is kept and these rules are not applied.
+#
+# Why not use GUNMISSILEBOMBTYPE alone? Its codes (0 none/other, 1 bomb, 2 rocket,
+# 3 missile, 4 gun) are wrong for several high-volume legacy CACTA entries: e.g. M-39 and
+# M-61 (20 mm cannons), MK-11/MK-12 (gun pods) and MK-24 (parachute flare) are all coded 1.
+#
+# Patterns are matched against the normalised (stripped, upper-cased) WEAPONTYPE value.
+# They must be valid in both Python `re` and the Rust `regex` crate used by Polars
+# (no look-arounds). The audit table reports/tables/weapon_class_mapping.csv lists every
+# WEAPONTYPE value with the class and rule it received, so the mapping can be reviewed.
+#
+# This is an approximate, documented taxonomy, not an official USAF classification.
+
+# WEAPONTYPE values meaning "unknown" are treated as missing -> WEAPONTYPECLASS null.
+unknown_values: ["UNKNOWN", "UNK"]
+
+rules:
+  - class: GUIDED_BOMB         # laser / electro-optical guided bombs (LGB, Walleye, EOGB)
+    pattern: 'LGB|LASER G|LASER GUIDED|WALLEYE|EOGB'
+  - class: CLUSTER             # cluster bomb units, Rockeye, cluster adapters, WAAPM
+    pattern: 'CBU|ROCKEYE|ROKEY|CLUSTR|WAAPM|^MD0[12]\b|^MB05\b|M-?1A4|FR M-?IA2|^MK-?20\b|^MK20'
+  - class: MINE                # destructors, land/water mines, gravel mines
+    pattern: 'DST|DESTRUCT|\bMINE\b|^MLU|BLU-?31\b|GRAV|^XM4[12]\b|^XM54\b|^CDU'
+  - class: MISSILE             # air-to-air and air-to-ground missiles
+    pattern: '\bAIM-|\bAGM-|SPARROW|SIDEWINDER|SHRIKE|FALCON|BULLPUP|STD/ARM|STD AR|MAVERICK|MISSLE|MISSILE'
+  - class: ROCKET              # unguided rockets and rocket launchers (incl. WP-warhead rockets)
+    pattern: 'RKT|ROCKET|^LAU|HVAR|ZUNI|FLECHET|AERO-?7|2\.75|5\.0 ?IN'
+  - class: GUN                 # guns, cannon, gun pods, small-arms and howitzer ammunition
+    pattern: '\d ?MM\b|\bCAL\b|CALIBAR|AMMO|HOWITZER|^M-?39$|^M-?61$|^M-?3$|^MK-11/MK-12$|^XM-?384'
+  - class: INCENDIARY          # napalm / fire bombs, white phosphorus, thermite, incendiary clusters
+    pattern: 'FIRE|NAPALM|INCEN|INCND|\bIND\b|PWP|\bPHS\b|\bTHR\b|^M35 PH|BLU-?1/27|BLU-?1B|BLU-?10|BLU-?11|BLU-?23|BLU-?27|BLU-?32|^M47|SMOKE BOMB'
+  - class: NON_ORDNANCE        # cargo, passengers, recon/photo, flares, leaflets, sensors, chaff, herbicide, dispensers, ECM
+    pattern: 'PASSENGER|CARGO|PHOTO|FLARE|^LUU|^MK-24$|LEAFLET|^M129|CHAFF|SPEAKER|CASUALT|SENSOR|SNSR|SID\b|ACOUBUY|SPIKE|MAGID|COMMIKE|IRID|\bFAID\b|\bDAR\b|HERBICIDE|^ADU-|^SUU|TROOPS|RADIOS|DAY CAN|HILL GENIE|PH FLASH|DUMMY|^ALQ-|SEISMIC|^SA0|^SB0|^SC0|^SD0|^MC0|^M120 P$|^MK188$|^MK32$|^XM145$'
+  - class: GP_BOMB             # general-purpose, demolition, SAP and fragmentation bombs
+    pattern: 'GP|MK-? ?8[1-4]|M-? ?11[78]|M-? ?6[4-6]|M-? ?57\b|M-? ?30\b|M8[18]|SAP|DEMOL|BLU-?82|1000 G|^M-?28\b'
+
+# Fallback when no rule matches: map the GUNMISSILEBOMBTYPE code.
+code_fallback_column: GUNMISSILEBOMBTYPE
+code_fallback:
+  "0": NON_ORDNANCE
+  "1": OTHER_BOMB
+  "2": ROCKET
+  "3": MISSILE
+  "4": GUN
