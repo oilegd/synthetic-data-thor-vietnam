@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: >-
+  If you use this software or the data it builds, please cite it as below and credit the
+  source: USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil.
+title: "thor-vietnam-synth: a reproducible pipeline for the THOR Vietnam War bombing records"
+type: software
+authors:
+  - given-names: Onur
+    family-names: Ilgezdi
+version: 0.1.0
+license: MIT
+repository-code: "https://github.com/oilegd/SyntheticDataTHOR"
+keywords:
+  - Vietnam War
+  - THOR
+  - historical records
+  - data quality
+  - synthetic data
+  - geospatial
+references:
+  - type: data
+    title: "Theater History of Operations Reports (THOR), Vietnam"
+    authors:
+      - name: "United States Air Force"
+    publisher:
+      name: "data.mil"
+    url: "https://www.data.mil/"
+    notes: "US Government work (17 U.S.C. § 105), public domain in the United States."
