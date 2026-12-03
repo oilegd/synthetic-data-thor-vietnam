@@ -341,3 +341,18 @@ panel:                               # thor panel: cell-month panels, hotspots, 
     learning_rate: 0.03
     num_leaves: 31
     top_k: 20                        # precision@k: the k busiest cells of each month
+missions:                            # thor synth-missions: two-table MOSTLY AI generator
+  enabled: true
+  key: [MSNDATE, MISSIONID, AIRCRAFT_ROOT]   # one mission; MISSIONID alone repeats across days
+  columns: [MILSERVICE, TAKEOFFLOCATION, MFUNC_DESC, PERIODOFDAY, TGTCOUNTRY, TGTTYPE,
+            WEAPONTYPE, WEAPONTYPECLASS, NUMWEAPONSDELIVERED, WEAPONTYPEWEIGHT]
+  numeric_columns: [NUMWEAPONSDELIVERED, WEAPONTYPEWEIGHT]
+  parent_threshold: 0.95             # constant within >= 95% of multi-record missions -> mission table
+  n_missions: 30000                  # sampled among missions with <= max_records records
+  max_records: 40
+  holdout_frac: 0.2
+  generator_name: thor-vietnam-missions
+  max_training_time: 15              # minutes per table
+  max_epochs: 100
+  qa: true                           # mostlyai-qa report with the missions as context
+                                     # (MOSTLY AI home: synth.local_dir)

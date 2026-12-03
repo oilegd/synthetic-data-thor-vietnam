@@ -1,4 +1,4 @@
-"""Typer CLI: ``thor ingest | quality | describe | ml | tda | panel | map | synth | fill | evaluate | all``."""
+"""Typer CLI: ``thor ingest | quality | describe | ml | tda | panel | map | synth | synth-missions | fill | evaluate | all``."""
 
 from __future__ import annotations
 
@@ -187,6 +187,23 @@ def panel(force: Force = False) -> None:
     stage.run(_cfg(), force)
 
 
+@app.command("synth-missions")
+def synth_missions(
+    force: Force = False,
+    reuse: Annotated[
+        bool,
+        typer.Option(
+            "--reuse",
+            help="Only re-evaluate the saved synthetic missions (no training or generation).",
+        ),
+    ] = False,
+) -> None:
+    """Two-table MOSTLY AI generator: missions and their records, with a structure check."""
+    from thor_synth import missions as stage
+
+    stage.run(_cfg(), force, reuse=reuse)
+
+
 @app.command("all")
 def all_(force: Force = False) -> None:
     """Run every stage in order (each one skips if its outputs are up to date)."""
@@ -196,6 +213,7 @@ def all_(force: Force = False) -> None:
         fill,
         ingest,
         maps,
+        missions,
         ml,
         panel,
         quality,
@@ -212,6 +230,7 @@ def all_(force: Force = False) -> None:
         ("panel", panel),
         ("map", maps),
         ("synth", synth),
+        ("synth-missions", missions),
         ("fill", fill),
         ("evaluate", evaluate),
     ]:

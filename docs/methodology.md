@@ -10,8 +10,8 @@ Contents: [1 Data](#1-data-and-provenance) · [2 Ingest](#2-ingest) ·
 [6 TDA](#6-topological-data-analysis) · [7 Maps](#7-maps) ·
 [8 Synthetic data](#8-synthetic-data-mostly-ai-local-mode) · [9 Gap filling](#9-gap-filling) ·
 [10 Evaluation](#10-evaluation) · [11 Panels](#11-panels-hotspots-and-a-forecast-benchmark) ·
-[12 Reproducibility](#12-reproducibility) ·
-[13 Deviations from the brief](#13-deviations-from-the-brief)
+[12 Missions](#12-synthetic-missions-two-tables) · [13 Reproducibility](#13-reproducibility) ·
+[14 Deviations from the brief](#14-deviations-from-the-brief)
 
 ## 1. Data and provenance
 
@@ -659,7 +659,80 @@ The panels are historical descriptions of a record with known errors. They are n
 where ordnance lies today and must not be used for UXO clearance or any other safety or
 targeting decision.
 
-## 12. Reproducibility
+## 12. Synthetic missions (two tables)
+
+The generator of section 8 treats every record on its own. A sortie that dropped bombs on
+four targets is four unrelated rows to it, so nothing ties their weapons, targets or
+coordinates together. `thor synth-missions` keeps that structure with a two-table MOSTLY AI
+generator, still in local mode.
+
+**What a mission is.** A mission is one value of (`MSNDATE`, `MISSIONID`, `AIRCRAFT_ROOT`).
+`MISSIONID` alone repeats across days and units. On the full file
+this key gives 2,196,982 missions with 4,654,268 records:
+
+* half the missions (51.5%) have more than one record, and they hold 77% of the records;
+* the median mission has 2 records, the 99th percentile 9 and the largest 47;
+* the service, take-off base, mission function, target country and time of day are almost
+  always the same within a mission (96–100% of multi-record missions);
+* target types (71%) and weapons (26–34%) vary within a mission.
+
+**Two tables.**
+
+* **Missions** (parent, primary key `mission_id`): the date as year, month and day, the key
+  columns that are categories rather than identifiers (`AIRCRAFT_ROOT`), and every modelled
+  column that is the same for all records of at least 95% of the multi-record missions,
+  measured on the data.
+* **Records** (child, foreign key `mission_id` used as context): the other modelled columns
+  and the target coordinates. The generator learns how many records a mission has and how
+  they vary within it.
+
+Missions with more than 40 records (8 missions, 355 records) are left out; 30,000 of the others
+are drawn at random and split 80/20 by mission, so no mission is split between training and
+holdout.
+
+**Evaluation.** Real holdout missions are compared with the synthetic missions and with a
+*shuffled* baseline: the holdout records dealt out at random to missions of the same sizes.
+The shuffled set has the right marginals and no mission structure, which is what a
+record-by-record generator amounts to. The stage reports:
+
+* the distribution of records per mission (TVD between real and synthetic);
+* coherence: the share of multi-record missions whose records agree on a column;
+* the spatial spread: the median, over missions, of the largest distance from a target to
+  the mission's centroid;
+* the share of missions whose records share one target coordinate;
+* the mostlyai-qa report with the missions as context.
+
+**Results on the full file** ([`reports/missions.md`](../reports/missions.md)). The
+generator learned from 24,000 training missions (50,573 records), with training capped at
+15 minutes per table, and generated 24,000 missions with 50,433 records:
+
+| measure | real (holdout) | synthetic | shuffled |
+| --- | ---: | ---: | ---: |
+| records per mission: mean / single-record share | 2.10 / 48.7% | 2.10 / 49.7% | 2.10 / 48.7% |
+| records agree on the target type | 71.8% | 42.2% | 11.2% |
+| records agree on the weapon class | 34.4% | 34.7% | 20.7% |
+| records agree on the weapon type | 26.4% | 18.7% | 18.5% |
+| records share one target coordinate | 69.4% | 7.4% | 3.5% |
+| median target spread | 0 km | 89 km | 303 km |
+
+* **Sizes.** The number of records per mission is reproduced (TVD 0.021).
+* **Coherence.** Coherence is learned in part. Weapon classes agree as often as in real
+  missions, and target types do about halfway between real and shuffled. Weapon types
+  within a mission are no more consistent than in the shuffled baseline.
+* **Coordinates.** This is the clearest gap. Most real missions give all their records one
+  target coordinate. The generator draws a coordinate for each record, and they lie a
+  median of 89 km apart within a mission: much tighter than random (303 km), but not one
+  target. A synthetic mission is a plausible *set* of strikes in one area, not a sortie
+  against one target.
+* **mostlyai-qa.** Overall accuracy is 0.907 (univariate 0.966, bivariate 0.918, coherence
+  0.888). The discriminator tells synthetic from training records with an AUC of 0.794
+  (0.522 for holdout against training), and the DCR share of 0.526 shows no copying.
+
+Two changes would likely help: a mission-level target coordinate with a per-record offset,
+and longer training than the laptop cap allows. The two-table generator is a separate
+output. `thor fill` still uses the single-table generator of section 8.
+
+## 13. Reproducibility
 
 * One config ([`config/default.yaml`](../config/default.yaml), seed 42) is validated with
   pydantic; unknown keys fail. `config/sample.yaml` and `config/fixture.yaml` are overlays,
@@ -679,7 +752,7 @@ targeting decision.
   `ml.optuna.timeout_seconds` well above the expected search time to fix the trial count at
   `ml.optuna.n_trials`.
 
-## 13. Deviations from the brief
+## 14. Deviations from the brief
 
 | Brief | What was done | Why |
 | --- | --- | --- |

@@ -90,6 +90,10 @@ class PathsCfg(_Strict):
     def panel_dir(self) -> Path:
         return self.processed_dir / "panel"
 
+    @property
+    def missions_dir(self) -> Path:
+        return self.processed_dir / "missions"
+
 
 class RuntimeCfg(_Strict):
     duckdb_memory_limit: str = "6GB"
@@ -584,6 +588,41 @@ class PanelCfg(_Strict):
     forecast: PanelForecastCfg = Field(default_factory=PanelForecastCfg)
 
 
+class MissionsCfg(_Strict):
+    """Two-table synthesis (`thor synth-missions`): missions and their strike records."""
+
+    enabled: bool = True
+    # A mission is one value of these columns. MISSIONID alone repeats across days and units.
+    key: list[str] = Field(default_factory=lambda: ["MSNDATE", "MISSIONID", "AIRCRAFT_ROOT"])
+    # Modelled columns. Each goes to the mission (parent) table when it is constant within at
+    # least `parent_threshold` of the multi-record missions, else to the record (child) table.
+    columns: list[str] = Field(
+        default_factory=lambda: [
+            "MILSERVICE",
+            "TAKEOFFLOCATION",
+            "MFUNC_DESC",
+            "PERIODOFDAY",
+            "TGTCOUNTRY",
+            "TGTTYPE",
+            "WEAPONTYPE",
+            "WEAPONTYPECLASS",
+            "NUMWEAPONSDELIVERED",
+            "WEAPONTYPEWEIGHT",
+        ]
+    )
+    numeric_columns: list[str] = Field(
+        default_factory=lambda: ["NUMWEAPONSDELIVERED", "WEAPONTYPEWEIGHT"]
+    )
+    parent_threshold: float = Field(0.95, gt=0, le=1)
+    n_missions: int = 30_000  # sampled at random among missions with <= max_records records
+    max_records: int = 40
+    holdout_frac: float = 0.2
+    generator_name: str = "thor-vietnam-missions"
+    max_training_time: float = 15  # minutes, per table
+    max_epochs: float = 100
+    qa: bool = True  # mostlyai-qa report (the MOSTLY AI home is synth.local_dir)
+
+
 class Settings(_Strict):
     seed: int = 42
     paths: PathsCfg
@@ -598,6 +637,7 @@ class Settings(_Strict):
     quality: QualityCfg = Field(default_factory=QualityCfg)
     evaluate: EvaluateCfg = Field(default_factory=EvaluateCfg)
     panel: PanelCfg = Field(default_factory=PanelCfg)
+    missions: MissionsCfg = Field(default_factory=MissionsCfg)
 
     # populated by load_config, not part of the YAML
     _phases: PhaseTable | None = None

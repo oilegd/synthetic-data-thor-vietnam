@@ -7,7 +7,7 @@ FORCE  ?=
 THOR    = $(UV) run thor $(if $(CONFIG),--config $(CONFIG),)
 F       = $(if $(FORCE),--force,)
 
-.PHONY: help setup ingest quality describe ml tda panel map synth fill evaluate all sample fixture \
+.PHONY: help setup ingest quality describe ml tda panel map synth missions fill evaluate all sample fixture \
         test test-slow lint format notebooks measure clean-fixture
 
 help: ## List targets
@@ -39,6 +39,9 @@ map: ## lonboard HTML, GeoParquet, datashader density images
 
 synth: ## Train MOSTLY AI locally, generate, QA, TSTR
 	$(THOR) synth $(F)
+
+missions: ## Two-table MOSTLY AI generator (missions + records) -> reports/missions.md
+	$(THOR) synth-missions $(F)
 
 fill: ## Imputation / temporal gaps / rebalancing -> data/processed/thor_filled
 	$(THOR) fill $(F)

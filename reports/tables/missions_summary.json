@@ -1,0 +1,310 @@
+{
+  "data": {
+    "key": [
+      "MSNDATE",
+      "MISSIONID",
+      "AIRCRAFT_ROOT"
+    ],
+    "missions_in_data": 2196982,
+    "records_with_key": 4654268,
+    "missions_too_large": 8,
+    "records_in_too_large": 355,
+    "largest_mission": 47,
+    "missions_sampled": 30000,
+    "records_sampled": 63181
+  },
+  "parent_columns": [
+    "AIRCRAFT_ROOT",
+    "MILSERVICE",
+    "TAKEOFFLOCATION",
+    "MFUNC_DESC",
+    "PERIODOFDAY",
+    "TGTCOUNTRY"
+  ],
+  "child_columns": [
+    "TGTTYPE",
+    "WEAPONTYPE",
+    "WEAPONTYPECLASS",
+    "NUMWEAPONSDELIVERED",
+    "WEAPONTYPEWEIGHT"
+  ],
+  "assignment": [
+    {
+      "column": "AIRCRAFT_ROOT",
+      "constant_share": null,
+      "table": "missions (key)"
+    },
+    {
+      "column": "MILSERVICE",
+      "constant_share": 0.9988298771370994,
+      "table": "missions"
+    },
+    {
+      "column": "TAKEOFFLOCATION",
+      "constant_share": 0.9901839693167782,
+      "table": "missions"
+    },
+    {
+      "column": "MFUNC_DESC",
+      "constant_share": 0.9613209386985634,
+      "table": "missions"
+    },
+    {
+      "column": "PERIODOFDAY",
+      "constant_share": 0.9918091399596958,
+      "table": "missions"
+    },
+    {
+      "column": "TGTCOUNTRY",
+      "constant_share": 0.9801079113306898,
+      "table": "missions"
+    },
+    {
+      "column": "TGTTYPE",
+      "constant_share": 0.7078593252291491,
+      "table": "records"
+    },
+    {
+      "column": "WEAPONTYPE",
+      "constant_share": 0.2636026782812195,
+      "table": "records"
+    },
+    {
+      "column": "WEAPONTYPECLASS",
+      "constant_share": 0.34284599882987715,
+      "table": "records"
+    },
+    {
+      "column": "NUMWEAPONSDELIVERED",
+      "constant_share": 0.1746083338750569,
+      "table": "records"
+    },
+    {
+      "column": "WEAPONTYPEWEIGHT",
+      "constant_share": 0.3013066371969057,
+      "table": "records"
+    },
+    {
+      "column": "LATLON",
+      "constant_share": null,
+      "table": "records (coordinates)"
+    }
+  ],
+  "structure": {
+    "real": {
+      "missions": 6000,
+      "records": 12608,
+      "records_per_mission_mean": 2.1013333333333333,
+      "records_per_mission_p50": 2.0,
+      "records_per_mission_p90": 4.0,
+      "share_single_record": 0.4871666666666667,
+      "share_empty": 0.0,
+      "share_over_max": 0.0,
+      "coherence": {
+        "TGTTYPE": 0.7182320441988951,
+        "WEAPONTYPE": 0.2638934026649334,
+        "WEAPONTYPECLASS": 0.34384140396490087,
+        "LATLON": 0.693532661683458
+      },
+      "median_spread_km": 0.0,
+      "size_hist": [
+        0.0,
+        0.4871666666666667,
+        0.246,
+        0.1275,
+        0.07083333333333333,
+        0.023666666666666666,
+        0.02266666666666667,
+        0.007,
+        0.0075,
+        0.0018333333333333333,
+        0.002,
+        0.0005,
+        0.0005,
+        0.0003333333333333333,
+        0.0006666666666666666,
+        0.0008333333333333334,
+        0.0003333333333333333,
+        0.0,
+        0.0005,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.00016666666666666666,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "synthetic": {
+      "missions": 24000,
+      "records": 50433,
+      "records_per_mission_mean": 2.101375,
+      "records_per_mission_p50": 2.0,
+      "records_per_mission_p90": 4.0,
+      "share_single_record": 0.4972083333333333,
+      "share_empty": 0.0,
+      "share_over_max": 0.0,
+      "coherence": {
+        "TGTTYPE": 0.42197729344493246,
+        "WEAPONTYPE": 0.18703903207093728,
+        "WEAPONTYPECLASS": 0.34722797712770365,
+        "LATLON": 0.0740863512057678
+      },
+      "median_spread_km": 89.17154651629555,
+      "size_hist": [
+        0.0,
+        0.4972083333333333,
+        0.23529166666666668,
+        0.131,
+        0.06654166666666667,
+        0.019833333333333335,
+        0.027166666666666665,
+        0.006083333333333333,
+        0.007083333333333333,
+        0.002625,
+        0.0021666666666666666,
+        0.000625,
+        0.0020416666666666665,
+        0.0005833333333333334,
+        0.0005416666666666666,
+        0.000375,
+        0.0002916666666666667,
+        0.00016666666666666666,
+        4.1666666666666665e-05,
+        8.333333333333333e-05,
+        8.333333333333333e-05,
+        0.0,
+        0.0,
+        8.333333333333333e-05,
+        0.0,
+        4.1666666666666665e-05,
+        4.1666666666666665e-05,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "shuffled": {
+      "missions": 6000,
+      "records": 12608,
+      "records_per_mission_mean": 2.1013333333333333,
+      "records_per_mission_p50": 2.0,
+      "records_per_mission_p90": 4.0,
+      "share_single_record": 0.4871666666666667,
+      "share_empty": 0.0,
+      "share_over_max": 0.0,
+      "coherence": {
+        "TGTTYPE": 0.11212219694507637,
+        "WEAPONTYPE": 0.18524536886577836,
+        "WEAPONTYPECLASS": 0.20701982450438738,
+        "LATLON": 0.03542411439714007
+      },
+      "median_spread_km": 303.17494092619336,
+      "size_hist": [
+        0.0,
+        0.4871666666666667,
+        0.246,
+        0.1275,
+        0.07083333333333333,
+        0.023666666666666666,
+        0.02266666666666667,
+        0.007,
+        0.0075,
+        0.0018333333333333333,
+        0.002,
+        0.0005,
+        0.0005,
+        0.0003333333333333333,
+        0.0006666666666666666,
+        0.0008333333333333334,
+        0.0003333333333333333,
+        0.0,
+        0.0005,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.00016666666666666666,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "size_tvd": 0.021416666666666636,
+  "qa": {
+    "overall": 0.9074138,
+    "univariate": 0.9661725,
+    "bivariate": 0.9183026,
+    "coherence": 0.8877952,
+    "trivariate": 0.857385,
+    "similarity": {
+      "cosine_similarity_training_synthetic": 0.9946013,
+      "cosine_similarity_training_holdout": 0.9987689,
+      "discriminator_auc_training_synthetic": 0.794,
+      "discriminator_auc_training_holdout": 0.522
+    },
+    "distances": {
+      "ims_training": 0.175,
+      "ims_holdout": 0.176,
+      "ims_trn_hol": 0.223,
+      "dcr_training": 0.02,
+      "dcr_holdout": 0.021,
+      "dcr_trn_hol": 0.012,
+      "dcr_share": 0.526,
+      "nndr_training": 0.000221073069,
+      "nndr_holdout": 0.000150938109,
+      "nndr_trn_hol": 4.26798e-07
+    },
+    "report": "missions_qa.html"
+  },
+  "timings": {
+    "training_s": 3051.7,
+    "generation_s": 7743.4,
+    "total_s": 11030.3
+  }
+}

@@ -39,3 +39,4 @@ evaluate:
   conformal: {sample_size: 40000}
   spatial_cv: {sample_size: 40000}
   sdmetrics: {n_rows: 5000, privacy_rows: 1000, privacy_reference_rows: 3000}
+missions: {n_missions: 3000, max_training_time: 3}
