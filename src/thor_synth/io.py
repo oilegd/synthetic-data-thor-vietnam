@@ -24,7 +24,7 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
-from thor_synth.config import Settings
+from thor_synth.config import REPO_ROOT, Settings
 
 console = Console(stderr=True)
 
@@ -242,8 +242,26 @@ def write_table(df: pl.DataFrame, path: Path, float_precision: int = 4) -> Path:
 
 def write_json(obj: Any, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, indent=2, default=_json_default))
+    path.write_text(json.dumps(portable(obj), indent=2, default=_json_default))
     return path
+
+
+def portable(o: Any) -> Any:
+    """Store paths inside the repository relative to it (recursively).
+
+    Tables and summaries are committed, so they must not carry the absolute location of the
+    local checkout (which usually contains the user name).
+    """
+    if isinstance(o, dict):
+        return {k: portable(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [portable(v) for v in o]
+    if isinstance(o, (str, Path)) and Path(o).is_absolute():
+        try:
+            return Path(o).resolve().relative_to(REPO_ROOT).as_posix()
+        except ValueError:  # outside the repository: keep as given
+            return str(o)
+    return o
 
 
 def _json_default(o: Any) -> Any:
@@ -263,7 +281,8 @@ def dir_size_mb(path: Path) -> float:
 
 
 def rel(path: Path, start: Path) -> str:
-    """Relative POSIX path for markdown links."""
+    """Relative POSIX path for markdown links (relative inputs are repo-relative)."""
     import os
 
+    path = path if path.is_absolute() else REPO_ROOT / path
     return Path(os.path.relpath(path, start)).as_posix()

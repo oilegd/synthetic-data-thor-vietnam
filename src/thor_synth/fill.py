@@ -63,6 +63,8 @@ from thor_synth.synth import (
     from_model_frame,
     load_generator,
     model_columns,
+    share_outside_real_months,
+    share_with_count,
     split_latlon,
     to_model_frame,
 )
@@ -415,8 +417,6 @@ def rebalance(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, dict[st
     rows = from_model_frame(res, cfg).with_columns(
         _flags("rebalance", generated_columns(cfg, {col}))
     )
-    from thor_synth.synth import share_outside_real_months
-
     stats = {
         "column": col,
         "share_in_months_without_real_records": share_outside_real_months(cfg, rows),
@@ -892,6 +892,7 @@ def report_section(cfg: Settings) -> list[str]:
         lines += [""]
     rb = s.get("rebalance")
     if rb and rb.get("classes"):
+        n_rb = sum(c["n"] for c in rb["classes"])
         lines += [
             "### (c) Rebalancing (ML augmentation demo, not part of the augmented view)",
             "",
@@ -899,7 +900,8 @@ def report_section(cfg: Settings) -> list[str]:
             "|---|---|---|",
             *[f"| {c[rb['column']]} | {c['real_records']:,} | {c['n']:,} |" for c in rb["classes"]],
             "",
-            f"Their dates are generated, not seeded: {rb.get('share_in_months_without_real_records', 0):.1%} "
+            "Their dates are generated, not seeded: "
+            f"{share_with_count(rb.get('share_in_months_without_real_records'), n_rb)} "
             "fall in months without any real record.",
             "",
         ]

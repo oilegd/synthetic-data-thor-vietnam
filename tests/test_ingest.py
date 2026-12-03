@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 from pathlib import Path
 
 import polars as pl
 import pytest
 from pydantic import ValidationError
 
-from thor_synth.config import OUT_OF_RANGE_PHASE, PhaseTable
+from thor_synth.config import OUT_OF_RANGE_PHASE, REPO_ROOT, PhaseTable
 from thor_synth.ingest import (
     classify_weapon,
     normalise_name,
@@ -15,7 +16,7 @@ from thor_synth.ingest import (
     sanitize_csv,
     weapon_class_expr,
 )
-from thor_synth.io import ID_COL, list_partitions, scan_thor
+from thor_synth.io import ID_COL, list_partitions, portable, rel, scan_thor, write_json
 
 
 # --------------------------------------------------------------------------- header / sanitiser
@@ -240,3 +241,20 @@ def test_weapon_class_polars_matches_python(cfg) -> None:
     got = df.select(weapon_class_expr(cfg.weapon_classes, df.columns)).to_series().to_list()
     want = [classify_weapon(r["WEAPONTYPE"], int(r["CODE"]), cfg.weapon_classes)[0] for r in rows]
     assert got == want
+
+
+def test_written_json_has_no_local_checkout_paths(tmp_path: Path) -> None:
+    """Committed summaries must not leak the absolute checkout path (user name)."""
+    fig = REPO_ROOT / "reports" / "figures" / "x.png"
+    outside = tmp_path / "elsewhere.csv"
+    out = write_json(
+        {"figures": {"a": fig, "b": str(fig)}, "raw": [str(outside)], "note": "D", "n": 3},
+        tmp_path / "s.json",
+    )
+    data = json.loads(out.read_text())
+    assert data["figures"] == {"a": "reports/figures/x.png", "b": "reports/figures/x.png"}
+    assert data["raw"] == [str(outside)]  # outside the repository: kept as given
+    assert (data["note"], data["n"]) == ("D", 3)
+    assert portable(("reports/x", 1.5)) == ["reports/x", 1.5]
+    # repo-relative paths read back from a summary still give working markdown links
+    assert rel(Path(data["figures"]["a"]), REPO_ROOT / "reports") == "figures/x.png"

@@ -485,6 +485,8 @@ def fig_marginals(real: pl.DataFrame, syn: pl.DataFrame, cfg: Settings, path: Pa
 
 
 def fig_tstr(res: dict[str, Any], path: Path) -> Path:
+    from thor_synth.ml import OTHER
+
     classes = [c for c in res["classes"] if c in res["TRTR"]["per_class"]]
     f1 = {k: [res[k]["per_class"][c]["f1-score"] for c in classes] for k in ("TRTR", "TSTR")}
     support = [int(res["TRTR"]["per_class"][c]["support"]) for c in classes]
@@ -498,7 +500,8 @@ def fig_tstr(res: dict[str, Any], path: Path) -> Path:
     ):
         vals = [f1[k][i] for i in order]
         ax.barh(y + off, vals, 0.36, color=color, label=f"{k}  macro-F1 {res[k]['macro_f1']:.3f}")
-    ax.set_yticks(y, [f"{c}  (n={support[i]:,})" for c, i in zip(classes, order, strict=True)])
+    names = ["other (rare classes)" if c == OTHER else c for c in classes]
+    ax.set_yticks(y, [f"{c}  (n={support[i]:,})" for c, i in zip(names, order, strict=True)])
     ax.set_xlim(0, 1)
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
@@ -633,6 +636,11 @@ def _fmt(v: Any, pct: bool = False) -> str:
     return f"{v:.1%}" if pct else f"{v:.3f}"
 
 
+def share_with_count(share: float | None, n: int) -> str:
+    """Small shares matter here, so print two decimals and the record count."""
+    return "n/a" if share is None else f"{share:.2%} ({round(share * n):,} records)"
+
+
 def report_section(cfg: Settings) -> list[str]:
     p = cfg.paths
     path = p.tables_dir / "synth_summary.json"
@@ -659,7 +667,7 @@ def report_section(cfg: Settings) -> list[str]:
         "| Check | Value |",
         "|---|---|",
         f"| Campaign phase consistent with the generated date | {_fmt(s.get('phase_consistency'), True)} |",
-        f"| Records dated in a month with no real record (year, month and day are modelled separately) | {_fmt(s.get('share_in_months_without_real_records'), True)} |",
+        f"| Records dated in a month with no real record (year, month and day are modelled separately) | {share_with_count(s.get('share_in_months_without_real_records'), s['synthetic_rows'])} |",
         f"| Valid coordinates, real vs synthetic | {_fmt(s['valid_coord_share_real'], True)} vs {_fmt(s['valid_coord_share_synthetic'], True)} |",
         f"| TRTR macro-F1 / balanced accuracy (real holdout) | {_fmt(s['tstr']['TRTR']['macro_f1'])} / {_fmt(s['tstr']['TRTR']['balanced_accuracy'])} |",
         f"| TSTR macro-F1 / balanced accuracy (real holdout) | {_fmt(s['tstr']['TSTR']['macro_f1'])} / {_fmt(s['tstr']['TSTR']['balanced_accuracy'])} |",
@@ -677,7 +685,8 @@ def report_section(cfg: Settings) -> list[str]:
         ]
     if qa.get("report"):
         lines += [
-            f"Full QA report (HTML): [`{rel(Path(qa['report']), rep)}`]({rel(Path(qa['report']), rep)})",
+            f"Full QA report (HTML, written locally by `thor synth`; too large to commit): "
+            f"[`{rel(Path(qa['report']), rep)}`]({rel(Path(qa['report']), rep)})",
             "",
         ]
     elif qa.get("error"):

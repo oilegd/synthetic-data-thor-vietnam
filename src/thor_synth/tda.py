@@ -246,6 +246,8 @@ def fig_timeseries(df: pl.DataFrame, cfg: Settings, path: Path) -> Path:
         ax.scatter(dates, d[col].to_list(), s=8, color=plotting.REAL_COLOR, zorder=3)
         ax.set_title(title, fontsize=10.5, pad=24 if ax is axes[0] else 6)
         ax.set_xlim(lo, hi)
+    y0, y1 = axes[0].get_ylim()
+    axes[0].set_ylim(y0, y1 + 0.8 * (y1 - y0))  # headroom: phase labels sit above the line
     plotting.date_axis(axes[-1])
     fig.suptitle(
         "The shape of the target set, month by month",
@@ -257,7 +259,7 @@ def fig_timeseries(df: pl.DataFrame, cfg: Settings, path: Path) -> Path:
     )
     fig.text(
         0.01,
-        0.955,
+        0.945,
         f"Vietoris-Rips persistence on <= {cfg.tda.max_points:,} farthest-point samples of valid targets per month (UTM 48N)",
         color=plotting.INK2,
         fontsize=8.5,
