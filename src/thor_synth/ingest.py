@@ -275,6 +275,20 @@ def infer_column_types(
 
 
 # --------------------------------------------------------------------------- 3. clean
+def valid_coord_expr(cfg: Settings) -> pl.Expr:
+    """True when both coordinates are present, non-zero and inside the configured bbox."""
+    ic = cfg.ingest
+    lat, lon, bb = pl.col(ic.lat_column), pl.col(ic.lon_column), ic.bbox
+    return (
+        lat.is_not_null()
+        & lon.is_not_null()
+        & (lat != 0)
+        & (lon != 0)
+        & lat.is_between(bb.lat_min, bb.lat_max)
+        & lon.is_between(bb.lon_min, bb.lon_max)
+    ).fill_null(False)
+
+
 def phase_expr(date: pl.Expr, phases: PhaseTable) -> pl.Expr:
     """Map a Date expression to the campaign phase id (``out_of_range`` outside all phases)."""
     expr = pl.when(date.is_null()).then(pl.lit(None, pl.String))
@@ -343,20 +357,10 @@ def build_clean_lazyframe(
     lf = lf.with_columns(exprs)
 
     date = pl.col(ic.date_column)
-    lat, lon, bb = pl.col(ic.lat_column), pl.col(ic.lon_column), ic.bbox
     derived = [
         date.dt.year().cast(pl.Int16).alias("year"),
         date.dt.month().cast(pl.Int8).alias("month"),
-        (
-            lat.is_not_null()
-            & lon.is_not_null()
-            & (lat != 0)
-            & (lon != 0)
-            & lat.is_between(bb.lat_min, bb.lat_max)
-            & lon.is_between(bb.lon_min, bb.lon_max)
-        )
-        .fill_null(False)
-        .alias("is_valid_coord"),
+        valid_coord_expr(cfg).alias("is_valid_coord"),
         phase_expr(date, cfg.phases).alias("campaign_phase"),
     ]
     if "WEAPONTYPECLASS" not in types and "WEAPONTYPE" in types:

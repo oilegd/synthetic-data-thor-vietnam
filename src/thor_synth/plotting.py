@@ -91,6 +91,8 @@ def human(x: float, _: object = None) -> str:
         return f"{x / 1e3:.0f}k"
     if ax >= 1e3:
         return f"{x / 1e3:.1f}k".replace(".0k", "k")
+    if abs(x - round(x)) > 1e-9:  # fractional ticks on small axes: never round 2.5 to "2"
+        return f"{x:.1f}"
     return f"{x:.0f}"
 
 
@@ -132,6 +134,10 @@ def shade_phases(
 ) -> None:
     """Alternate neutral bands per campaign phase, labelled at the top of the axes."""
     trans = ax.get_xaxis_transform()
+    lo = xmin or phases.phases[0].start
+    hi = xmax or phases.phases[-1].end
+    min_sep = max(1.0, (hi - lo).days * 0.012)  # rotated labels of adjacent short phases
+    last_narrow = -np.inf
     for i, p in enumerate(phases.phases):
         start, end = p.start, p.end + dt.timedelta(days=1)
         if (xmin and end < xmin) or (xmax and start > xmax):
@@ -156,6 +162,8 @@ def shade_phases(
                 linespacing=1.1,
             )
         elif label and (e - s).days < min_label_days:
+            mid = max(mid, last_narrow + min_sep)
+            last_narrow = mid
             ax.text(
                 mid,
                 0.93,

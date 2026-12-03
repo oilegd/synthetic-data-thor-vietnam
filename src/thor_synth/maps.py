@@ -374,7 +374,9 @@ def _draw(
 def _density_legend(fig: plt.Figure, span: tuple[float, float]) -> None:
     from matplotlib.colors import LinearSegmentedColormap, LogNorm
 
-    cax = fig.add_axes((0.25, 0.04, 0.5, 0.015))
+    # keep the colour bar, its label and the source line (y=0.005) apart on short figures
+    fig.subplots_adjust(bottom=max(fig.subplotpars.bottom, 0.16))
+    cax = fig.add_axes((0.25, 0.085, 0.5, 0.015))
     sm = plt.cm.ScalarMappable(
         norm=LogNorm(vmin=max(1, span[0]), vmax=max(2, span[1])),
         cmap=LinearSegmentedColormap.from_list("b", plotting.SEQ_BLUE),
@@ -432,9 +434,13 @@ def comparison_map(
     synth: pl.LazyFrame,
     path: Path,
     labels: tuple[str, str] = ("Real (holdout-free sample)", "Synthetic (MOSTLY AI)"),
-) -> Path:
-    a = density_aggregates(cfg, [("real", real)], by_phase=False)["all"]
-    b = density_aggregates(cfg, [("synthetic", synth)], by_phase=False)["all"]
+) -> Path | None:
+    """Side-by-side density maps; None (and a warning) if a side has no valid coordinates."""
+    a = density_aggregates(cfg, [("real", real)], by_phase=False).get("all")
+    b = density_aggregates(cfg, [("synthetic", synth)], by_phase=False).get("all")
+    if a is None or b is None:
+        logger.warning(f"comparison map {path.name} skipped: a side has no valid coordinates")
+        return None
     # normalise to shares so different sample sizes are comparable
     a_n, b_n = a / float(a.sum()) * 1e6, b / float(b.sum()) * 1e6
     span = (1.0, float(max(a_n.max(), b_n.max())))
@@ -501,12 +507,14 @@ def run(cfg: Settings, force: bool = False) -> None:
     if synth_path.exists():
         from thor_synth.synth import synthetic_as_processed
 
-        figs["compare"] = comparison_map(
+        cmp = comparison_map(
             cfg,
             pl.scan_parquet(cfg.paths.synth_dir / "train.parquet"),
             synthetic_as_processed(cfg),
             cfg.paths.figures_dir / "density_real_vs_synthetic.png",
         )
+        if cmp is not None:
+            figs["compare"] = cmp
     write_json(
         {
             "maps": {k: str(v) for k, v in maps.items()},

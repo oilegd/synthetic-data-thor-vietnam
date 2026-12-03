@@ -63,11 +63,22 @@ def ingest(force: Force = False) -> None:
 
 
 @app.command()
-def describe(force: Force = False) -> None:
+def describe(
+    force: Force = False,
+    view: Annotated[
+        str | None,
+        typer.Option(
+            help="Describe a subset of the filled store instead: real | augmented | synthetic | all "
+            "(outputs go to reports/views/<view>/)."
+        ),
+    ] = None,
+) -> None:
     """Descriptive statistics as lazy aggregations: tables, figures, descriptive.md."""
     from thor_synth import describe as stage
 
-    stage.run(_cfg(), force)
+    if view is not None and view not in ("real", "augmented", "synthetic", "all"):
+        raise typer.BadParameter(f"unknown view {view!r}")
+    stage.run(_cfg(), force, view=view)
 
 
 @app.command()
@@ -103,11 +114,22 @@ def synth(force: Force = False) -> None:
 
 
 @app.command()
-def fill(force: Force = False) -> None:
+def fill(
+    force: Force = False,
+    mode: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--mode",
+            "-m",
+            help="Run only these modes (repeatable): impute | temporal_gap | rebalance. "
+            "Default: every mode enabled in the config.",
+        ),
+    ] = None,
+) -> None:
     """Gap filling (imputation, temporal gaps, rebalancing) and real-vs-synthetic report."""
     from thor_synth import fill as stage
 
-    stage.run(_cfg(), force)
+    stage.run(_cfg(), force, modes=mode or None)
 
 
 @app.command("all")

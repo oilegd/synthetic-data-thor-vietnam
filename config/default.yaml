@@ -134,7 +134,7 @@ synth:
   batch_size: null
   local_dir: data/interim/mostlyai   # MOSTLY AI local-mode home (generators, jobs)
   categorical_columns: [campaign_phase, TGTCOUNTRY, TGTTYPE, AIRCRAFT_ROOT, MILSERVICE, WEAPONTYPECLASS, WEAPONTYPE, PERIODOFDAY, MFUNC_DESC]
-  numeric_columns: [NUMWEAPONSDELIVERED]
+  numeric_columns: [NUMWEAPONSDELIVERED, WEAPONTYPEWEIGHT]   # weight keeps the tonnage proxy computable
   # Date is modelled as three columns so that unseen (year, month) combinations can be
   # seeded during temporal gap filling; coordinates are modelled as one LAT_LONG column.
   qa:
@@ -149,13 +149,13 @@ fill:
     targets:
       - name: missing_weapon_class
         where: "WEAPONTYPECLASS IS NULL AND NUMWEAPONSDELIVERED > 0"
-        columns: [WEAPONTYPECLASS, WEAPONTYPE]
+        columns: [WEAPONTYPECLASS, WEAPONTYPE, WEAPONTYPEWEIGHT]
       - name: invalid_coords
         where: "NOT is_valid_coord AND TGTCOUNTRY IS NOT NULL"
         columns: [LATLON]
   temporal:
     enabled: true
-    max_rows: 100000                 # cap on generated records across all flagged gaps
+    max_rows: 200000                 # cap on generated records across all flagged gaps (full deficit ~153k)
     levels: [month, month_country]
   rebalance:
     enabled: true
