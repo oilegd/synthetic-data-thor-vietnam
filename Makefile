@@ -7,7 +7,7 @@ FORCE  ?=
 THOR    = $(UV) run thor $(if $(CONFIG),--config $(CONFIG),)
 F       = $(if $(FORCE),--force,)
 
-.PHONY: help setup ingest quality describe ml tda panel map synth missions fill evaluate all sample fixture \
+.PHONY: help setup ingest quality describe ml tda panel map synth missions fill evaluate site card all sample fixture \
         test test-slow lint format notebooks measure clean-fixture
 
 help: ## List targets
@@ -48,6 +48,12 @@ fill: ## Imputation / temporal gaps / rebalancing -> data/processed/thor_filled
 
 evaluate: ## Masked imputation, conformal sets, spatial CV, SDMetrics -> reports/evaluation.md
 	$(THOR) evaluate $(F)
+
+site: ## Static web map (PMTiles + MapLibre) -> reports/site/ (SERVE=1: view it locally)
+	$(THOR) site $(F) $(if $(SERVE),--serve,)
+
+card: ## Datasheet, dataset card and Croissant metadata -> docs/
+	$(THOR) card $(F)
 
 all: ## Every stage in order (each skips if up to date)
 	$(THOR) all $(F)

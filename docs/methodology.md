@@ -10,8 +10,10 @@ Contents: [1 Data](#1-data-and-provenance) · [2 Ingest](#2-ingest) ·
 [6 TDA](#6-topological-data-analysis) · [7 Maps](#7-maps) ·
 [8 Synthetic data](#8-synthetic-data-mostly-ai-local-mode) · [9 Gap filling](#9-gap-filling) ·
 [10 Evaluation](#10-evaluation) · [11 Panels](#11-panels-hotspots-and-a-forecast-benchmark) ·
-[12 Missions](#12-synthetic-missions-two-tables) · [13 Reproducibility](#13-reproducibility) ·
-[14 Deviations from the brief](#14-deviations-from-the-brief)
+[12 Missions](#12-synthetic-missions-two-tables) ·
+[13 Web map and docs](#13-web-map-and-data-documentation) ·
+[14 Reproducibility](#14-reproducibility) ·
+[15 Deviations from the brief](#15-deviations-from-the-brief)
 
 ## 1. Data and provenance
 
@@ -732,7 +734,53 @@ Two changes would likely help: a mission-level target coordinate with a per-reco
 and longer training than the laptop cap allows. The two-table generator is a separate
 output. `thor fill` still uses the single-table generator of section 8.
 
-## 13. Reproducibility
+## 13. Web map and data documentation
+
+**Static web map.** `thor site` builds `reports/site/`: one PMTiles archive and one HTML
+page, with no tile server.
+
+* **Hexagons.** Records with valid coordinates, without the `thor_faq` duplicate copies, are
+  counted per H3 hexagon at the finest resolution and summed into the coarser ones
+  (`cell_to_parent`), so every zoom shows the same total.
+* **One resolution per zoom.** Zooms 3–4 draw resolution 3, 5–6 resolution 4, 7 resolution 5
+  and 8 resolution 6 (`site.zoom_resolutions`). The page over-zooms beyond 8.
+* **Tiles.** Each hexagon is written into every Mapbox vector tile its bounding box touches
+  (Web Mercator, 4,096 units per tile) and carries its H3 index, area, total records and tonnage, and the
+  records of each campaign phase. The gzipped tiles are written into one PMTiles v3 archive
+  with the `pmtiles` writer.
+* **Page.** MapLibre GL and the PMTiles protocol, loaded from unpkg, draw the hexagons as
+  records per 100 km² on a stepped single-hue scale. A selector switches between all years
+  and the campaign phases, and hovering shows the cell's numbers.
+
+Any static host that honours HTTP range requests can serve the two files. Browsers refuse
+range requests on `file://`, so `thor site --serve` starts a small range-capable server on
+127.0.0.1.
+
+On the full data the map counts 3,539,202 records (941 duplicate copies dropped) in 202
+resolution-3, 905 resolution-4, 4,184 resolution-5 and 19,594 resolution-6 hexagons. The
+archive holds 223 tiles in 0.8 MB. The legend cuts the densities of the finest resolution at
+fixed quantiles (25, 50, 75, 90, 97 and 99.5%), rounded to two significant digits: 9.9, 46,
+250, 1,000, 3,300 and 9,200 records per 100 km². Every phase is drawn with the same classes,
+so phases compare directly: Linebacker II, eleven days long, stays in the lightest classes.
+The page was checked in a headless browser: the hexagons draw at every zoom, the phase
+selector filters them, and hovering shows the cell's numbers.
+
+**Data documentation.** `thor card` writes three documents from the filled store and the
+stage summaries, so that no number in them is typed by hand:
+
+* [`docs/datasheet.md`](datasheet.md): a *Datasheet for Datasets* (Gebru et al., 2021):
+  motivation, composition, collection, preprocessing, uses, distribution and maintenance;
+* [`docs/dataset_card.md`](dataset_card.md): a Hugging Face dataset card. To publish the
+  data, copy it as `README.md` next to the Parquet files;
+* [`docs/croissant.json`](croissant.json): MLCommons Croissant metadata with the
+  Responsible-AI fields (limitations, biases, intended uses, imputation protocol), built and
+  validated with `mlcroissant`. The copy in `data/processed/` resolves its relative paths,
+  and the test suite reads records back through it.
+
+The column list comes from the Parquet schema. The licence of the derived data is marked as
+US-government public domain, following the source; check this before publishing.
+
+## 14. Reproducibility
 
 * One config ([`config/default.yaml`](../config/default.yaml), seed 42) is validated with
   pydantic; unknown keys fail. `config/sample.yaml` and `config/fixture.yaml` are overlays,
@@ -752,7 +800,7 @@ output. `thor fill` still uses the single-table generator of section 8.
   `ml.optuna.timeout_seconds` well above the expected search time to fix the trial count at
   `ml.optuna.n_trials`.
 
-## 14. Deviations from the brief
+## 15. Deviations from the brief
 
 | Brief | What was done | Why |
 | --- | --- | --- |
@@ -772,3 +820,5 @@ output. `thor fill` still uses the single-table generator of section 8.
 | esda Gi\* permutation p-values (`p_sim`, or `alternative="two-sided"`) | two-sided p-values computed from esda's kept simulations (`keep_simulations=True`), ties counted on both sides, then `esda.fdr`; 9,999 permutations | the folded p-value counts ties on one side only, so in sparse phases cells of zeros among zeros came out as significant cold spots; the two-sided option gave p = 0.007 at z = 11.5, too coarse for a false-discovery cut over ~650 cells (see [11](#11-panels-hotspots-and-a-forecast-benchmark)) |
 | Splink trained without labels (EM for m and u) | a fuzzy THOR-FAQ rule: m set in the config, u by an EM step that keeps m and the prior fixed (written in NumPy, then Splink scores) | unsupervised EM learns "same mission", not "duplicate" (see [3](#3-data-quality)); Splink's own EM with fixed m sets u to 0 for a level seen only among duplicates and stops, so the u step adds 0.5 to every level count |
 | country borders bundled | Natural Earth 1:50m downloaded once to `data/external/` (skipped when offline) | public-domain data kept out of the repository |
+| vector tiles built with tippecanoe, served as `.pmtiles` | hexagons encoded in Python (`mapbox-vector-tile`) and archived with the `pmtiles` writer | tippecanoe has no native Windows build. Hexagon polygons need no simplification or feature dropping, so a direct encoder gives the same tiles (223 tiles in about a minute) |
+| Croissant metadata validated and read with `mlcroissant` | validated with `mlcroissant` 1.1.1; on Windows the test that reads records back through it normalises the paths its file filter sees | mlcroissant 1.1.1 matches FileSet globs against Windows paths (backslashes and a leading separator), so no local file matches there. The metadata is unchanged; the patch lives in the test only |

@@ -1,4 +1,4 @@
-"""Typer CLI: ``thor ingest | quality | describe | ml | tda | panel | map | synth | synth-missions | fill | evaluate | all``."""
+"""Typer CLI: ``thor ingest | quality | describe | ml | tda | panel | map | synth | synth-missions | fill | evaluate | site | card | all``."""
 
 from __future__ import annotations
 
@@ -204,10 +204,36 @@ def synth_missions(
     stage.run(_cfg(), force, reuse=reuse)
 
 
+@app.command()
+def site(
+    force: Force = False,
+    serve: Annotated[
+        bool,
+        typer.Option("--serve", help="After building, serve reports/site on 127.0.0.1."),
+    ] = False,
+) -> None:
+    """Static web map: H3 hexagons as vector tiles in one PMTiles file + a MapLibre page."""
+    from thor_synth import webmap as stage
+
+    cfg = _cfg()
+    stage.run(cfg, force)
+    if serve:
+        stage.serve(cfg)
+
+
+@app.command()
+def card(force: Force = False) -> None:
+    """Datasheet, Hugging Face dataset card and validated Croissant metadata for the output data."""
+    from thor_synth import card as stage
+
+    stage.run(_cfg(), force)
+
+
 @app.command("all")
 def all_(force: Force = False) -> None:
     """Run every stage in order (each one skips if its outputs are up to date)."""
     from thor_synth import (
+        card,
         describe,
         evaluate,
         fill,
@@ -219,6 +245,7 @@ def all_(force: Force = False) -> None:
         quality,
         synth,
         tda,
+        webmap,
     )
 
     for name, mod in [
@@ -233,6 +260,8 @@ def all_(force: Force = False) -> None:
         ("synth-missions", missions),
         ("fill", fill),
         ("evaluate", evaluate),
+        ("site", webmap),
+        ("card", card),
     ]:
         logger.info(f"===== {name} =====")
         mod.run(_cfg(), force)

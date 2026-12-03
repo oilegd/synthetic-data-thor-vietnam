@@ -356,3 +356,18 @@ missions:                            # thor synth-missions: two-table MOSTLY AI 
   max_epochs: 100
   qa: true                           # mostlyai-qa report with the missions as context
                                      # (MOSTLY AI home: synth.local_dir)
+site:                                # thor site: static web map, H3 hexagons in one PMTiles file
+  enabled: true
+  zoom_resolutions: {3: 3, 4: 3, 5: 4, 6: 4, 7: 5, 8: 6}   # web zoom -> H3 resolution
+  drop_duplicates_rule: thor_faq
+  title: "THOR Vietnam: recorded air strikes per hexagon"
+  port: 8765                         # thor site --serve (127.0.0.1 only)
+  maplibre_version: "4"              # loaded from unpkg by the page
+  pmtiles_js_version: "3"
+card:                                # thor card: datasheet, dataset card, Croissant metadata
+  enabled: true
+  name: thor-vietnam-filled
+  title: "THOR Vietnam: cleaned, quality-checked records with flagged gap filling"
+  version: "1.0.0"
+  homepage: null                     # where the data will be published (null: not published)
+  store: filled                      # filled | processed

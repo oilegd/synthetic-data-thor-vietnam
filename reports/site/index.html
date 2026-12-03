@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THOR Vietnam: recorded air strikes per hexagon</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@3/dist/pmtiles.js"></script>
+<style>
+  :root { --ink: #191919; --ink2: #5f5f5f; --rule: #e7e7e7; --surface: #ffffff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.4 "Segoe UI", Arial, Helvetica, sans-serif;
+               color: var(--ink); background: var(--surface); }
+  body { display: grid; grid-template-rows: auto 1fr auto; }
+  header { padding: 12px 16px 10px; border-bottom: 1px solid var(--rule); }
+  h1 { font-size: 18px; margin: 0 0 2px; font-weight: 600; }
+  header p { margin: 0 0 8px; color: var(--ink2); }
+  label { color: var(--ink2); }
+  select { font: inherit; padding: 3px 6px; margin-left: 6px; }
+  #wrap { position: relative; min-height: 360px; }
+  #map { position: absolute; inset: 0; }
+  #legend { position: absolute; left: 12px; bottom: 28px; background: rgba(255,255,255,.94);
+            padding: 8px 10px; border: 1px solid var(--rule); border-radius: 4px; font-size: 12px; }
+  #legend b { display: block; font-weight: 600; margin-bottom: 4px; }
+  .row { display: flex; align-items: center; gap: 6px; line-height: 18px; }
+  .sw { width: 18px; height: 12px; border-radius: 2px; }
+  #tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--rule);
+         border-radius: 4px; padding: 6px 8px; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  #tip b { font-weight: 600; }
+  footer { padding: 8px 16px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--ink2); }
+  footer strong { color: var(--ink); }
+</style>
+</head>
+<body>
+<header>
+  <h1>THOR Vietnam: recorded air strikes per hexagon</h1>
+  <p>3,539,202 records with valid target coordinates, 941 duplicate copies dropped. Hexagons get finer as you zoom in (H3 resolution 3 to 6). Hover a hexagon for its numbers.</p>
+  <label>Campaign phase<select id="phase"></select></label>
+</header>
+<div id="wrap"><div id="map"></div><div id="legend"></div><div id="tip" hidden></div></div>
+<footer><strong>Not for operational use.</strong> Hexagons count records in the USAF Theater History of Operations (THOR) data (data.mil), a historical record with known errors and gaps. The map shows where records place targets, not where ordnance lies today. It must not be used for unexploded-ordnance (UXO) clearance or any targeting or safety decision.</footer>
+<script>
+const CFG = {"file": "thor_hex.pmtiles", "layer": "hex", "layers": [{"prop": "r", "label": "All phases"}, {"prop": "p0", "label": "Pre-Rolling Thunder (Jan 1964 to Mar 1965)"}, {"prop": "p1", "label": "Rolling Thunder (Mar 1965 to Oct 1968)"}, {"prop": "p2", "label": "Post-halt (1968-72) (Nov 1968 to Apr 1972)"}, {"prop": "p3", "label": "Freedom Train / Linebacker I (Apr 1972 to Oct 1972)"}, {"prop": "p4", "label": "Oct-Dec 1972 pause (Oct 1972 to Dec 1972)"}, {"prop": "p5", "label": "Linebacker II (Dec 1972)"}, {"prop": "p6", "label": "1973-75 wind-down (Dec 1972 to Dec 1975)"}], "breaks": [9.9, 46.0, 250.0, 1000.0, 3300.0, 9200.0], "colors": ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"], "basemap": "https://tiles.openfreemap.org/styles/positron", "center": [105.25, 15.75], "zoom": 5, "minzoom": 3, "maxzoom": 8, "attribution": "Data: USAF THOR (data.mil)"};
+const fmt = (v, d = 0) => Number(v).toLocaleString("en-US", {maximumFractionDigits: d});
+const value = (prop) => ["*", 100, ["/", ["get", prop], ["get", "a"]]];
+function colour(prop) {
+  const e = ["step", value(prop), CFG.colors[0]];
+  CFG.breaks.forEach((b, i) => e.push(b, CFG.colors[i + 1]));
+  return e;
+}
+function legend() {
+  const n = CFG.breaks.length, rows = [];
+  for (let i = n; i >= 0; i--) {
+    const lo = i === 0 ? null : CFG.breaks[i - 1], hi = i === n ? null : CFG.breaks[i];
+    const text = lo === null ? "under " + fmt(hi, 2) : hi === null ? fmt(lo, 2) + " or more" : fmt(lo, 2) + " to " + fmt(hi, 2);
+    rows.push('<div class="row"><span class="sw" style="background:' + CFG.colors[i] + '"></span>' + text + "</div>");
+  }
+  document.getElementById("legend").innerHTML = "<b>Records per 100 km\u00b2</b>" + rows.join("");
+}
+const select = document.getElementById("phase");
+CFG.layers.forEach((l) => { const o = document.createElement("option"); o.value = l.prop; o.textContent = l.label; select.appendChild(o); });
+legend();
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", protocol.tile);
+const map = new maplibregl.Map({container: "map", style: CFG.basemap, center: CFG.center,
+  zoom: CFG.zoom, minZoom: CFG.minzoom, maxZoom: CFG.maxzoom + 3, attributionControl: {compact: true}});
+map.addControl(new maplibregl.NavigationControl({showCompass: false}), "top-right");
+map.on("load", () => {
+  map.addSource("thor", {type: "vector", url: "pmtiles://" + new URL(CFG.file, location.href).href,
+    attribution: CFG.attribution});
+  map.addLayer({id: "hex", type: "fill", source: "thor", "source-layer": CFG.layer,
+    filter: [">", ["get", select.value], 0],
+    paint: {"fill-color": colour(select.value), "fill-opacity": 0.82, "fill-outline-color": "rgba(255,255,255,0.7)"}});
+  map.addLayer({id: "hex-hover", type: "line", source: "thor", "source-layer": CFG.layer,
+    filter: ["==", ["get", "h"], ""], paint: {"line-color": "#191919", "line-width": 2}});
+});
+const tip = document.getElementById("tip");
+const unhover = () => { map.setFilter("hex-hover", ["==", ["get", "h"], ""]); map.getCanvas().style.cursor = ""; tip.hidden = true; };
+select.addEventListener("change", () => {
+  map.setFilter("hex", [">", ["get", select.value], 0]);
+  map.setPaintProperty("hex", "fill-color", colour(select.value));
+  unhover();
+});
+map.on("mousemove", "hex", (e) => {
+  const f = e.features[0], p = f.properties, layer = CFG.layers.find((l) => l.prop === select.value);
+  map.setFilter("hex-hover", ["==", ["get", "h"], p.h]);
+  map.getCanvas().style.cursor = "pointer";
+  tip.innerHTML = "<b>" + layer.label + ": " + fmt(p[select.value]) + " records</b><br>" +
+    fmt(p[select.value] / p.a * 100, 1) + " per 100 km\u00b2<br>" +
+    (select.value === "r" ? "" : "All phases: " + fmt(p.r) + " records, ") + fmt(p.t) + " short tons<br>" +
+    '<span style="color:#5f5f5f">H3 ' + p.h + ", " + fmt(p.a) + " km\u00b2</span>";
+  tip.style.left = (e.point.x + 14) + "px"; tip.style.top = (e.point.y + 14) + "px"; tip.hidden = false;
+});
+map.on("mouseleave", "hex", unhover);
+</script>
+</body>
+</html>

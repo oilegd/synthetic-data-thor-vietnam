@@ -286,7 +286,7 @@ and whether it was verified) are plain YAML.
 
 Where a library's current API forced a workaround (giotto-tda vs scikit-learn and plotly,
 lonboard and contextily changes, the MOSTLY AI local server binding), the change and the reason
-are in [`docs/methodology.md`](docs/methodology.md#14-deviations-from-the-brief).
+are in [`docs/methodology.md`](docs/methodology.md#15-deviations-from-the-brief).
 
 ## Repository layout
 

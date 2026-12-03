@@ -1,0 +1,1519 @@
+{
+  "@context": {
+    "@language": "en",
+    "@vocab": "https://schema.org/",
+    "citeAs": "cr:citeAs",
+    "column": "cr:column",
+    "conformsTo": "dct:conformsTo",
+    "cr": "http://mlcommons.org/croissant/",
+    "rai": "http://mlcommons.org/croissant/RAI/",
+    "data": {
+      "@id": "cr:data",
+      "@type": "@json"
+    },
+    "dataType": {
+      "@id": "cr:dataType",
+      "@type": "@vocab"
+    },
+    "dct": "http://purl.org/dc/terms/",
+    "equivalentProperty": "cr:equivalentProperty",
+    "examples": {
+      "@id": "cr:examples",
+      "@type": "@json"
+    },
+    "extract": "cr:extract",
+    "field": "cr:field",
+    "fileProperty": "cr:fileProperty",
+    "fileObject": "cr:fileObject",
+    "fileSet": "cr:fileSet",
+    "format": "cr:format",
+    "includes": "cr:includes",
+    "isLiveDataset": "cr:isLiveDataset",
+    "jsonPath": "cr:jsonPath",
+    "key": "cr:key",
+    "md5": "cr:md5",
+    "parentField": "cr:parentField",
+    "path": "cr:path",
+    "recordSet": "cr:recordSet",
+    "references": "cr:references",
+    "regex": "cr:regex",
+    "repeated": "cr:repeated",
+    "replace": "cr:replace",
+    "samplingRate": "cr:samplingRate",
+    "sc": "https://schema.org/",
+    "separator": "cr:separator",
+    "source": "cr:source",
+    "subField": "cr:subField",
+    "transform": "cr:transform"
+  },
+  "@type": "sc:Dataset",
+  "name": "thor-vietnam-filled",
+  "description": "THOR Vietnam: cleaned, quality-checked records with flagged gap filling. 4,670,420 original records from the USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil (1965-06-01 to 1975-12-04), cleaned and typed, with 272,769 flagged synthetic rows (impute 99,993, rebalance 20,000, temporal_gap 152,776) made locally with the MOSTLY AI SDK. Original rows are never modified. Not for unexploded-ordnance (UXO) clearance, demining, or any real-world targeting or safety decision.",
+  "conformsTo": "http://mlcommons.org/croissant/1.0",
+  "citeAs": "USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; THOR_Vietnam_7_31_2013 export. Processed with thor-vietnam-synth 1.0.0.",
+  "datePublished": "2026-12-04",
+  "inLanguage": "en",
+  "keywords": [
+    "Vietnam War",
+    "air war",
+    "THOR",
+    "historical records",
+    "synthetic data",
+    "geospatial"
+  ],
+  "license": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "rai:dataBiases": [
+    "Coverage differs by service, source system and period; some months are under-recorded.",
+    "Target locations are as recorded, not as struck."
+  ],
+  "rai:dataCollection": "Mission records of US and allied air services compiled by the US Department of Defense into THOR and published on data.mil; downloaded as one CSV.",
+  "rai:dataImputationProtocol": "Gaps are never filled in place. Imputed values go into synthetic copies (fill_mode=impute, source_record_id); under-recorded months get synthetic records (fill_mode=temporal_gap); rare weapon classes get extra rows for ML experiments only (fill_mode=rebalance). Every synthetic row has is_synthetic=true and filled_columns.",
+  "rai:dataLimitations": [
+    "Records were kept by several source systems with gaps, duplicates and heaped times (reports/data_quality.md).",
+    "Synthetic values are plausible draws, not recovered truth; imputed coordinates are off by about 150 km at the median (reports/evaluation.md).",
+    "Not for unexploded-ordnance (UXO) clearance, demining, or any real-world targeting or safety decision."
+  ],
+  "rai:dataPreprocessingProtocol": [
+    "Malformed CSV lines repaired by a streaming sanitiser; types inferred from the data.",
+    "Target coordinates checked against a South-East Asia bounding box (is_valid_coord).",
+    "Records partitioned by year and month; campaign phase and weapon class derived."
+  ],
+  "rai:dataSocialImpact": "The records describe bombing that killed and displaced people and left ordnance that still kills. The data are for understanding that history.",
+  "rai:dataUseCases": [
+    "Historical and statistical analysis of the air war with the quality flags in view.",
+    "Teaching and benchmarking data cleaning, synthetic data and imputation methods."
+  ],
+  "rai:personalSensitiveInformation": "No personal data. Unit and callsign identify military formations, not individuals.",
+  "url": "https://www.data.mil/",
+  "version": "1.0.0",
+  "distribution": [
+    {
+      "@type": "cr:FileSet",
+      "@id": "parquet-files",
+      "name": "parquet-files",
+      "description": "Hive-partitioned Parquet files under thor_filled/ (year=YYYY/month=MM), zstd",
+      "encodingFormat": "application/x-parquet",
+      "includes": "thor_filled/**/*.parquet"
+    }
+  ],
+  "recordSet": [
+    {
+      "@type": "cr:RecordSet",
+      "@id": "records",
+      "name": "records",
+      "description": "One row per THOR record (and per synthetic row); year and month are partition keys.",
+      "field": [
+        {
+          "@type": "cr:Field",
+          "@id": "records/RECORD_ID",
+          "name": "RECORD_ID",
+          "description": "0-based line number in the sanitised CSV; stable record key",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "RECORD_ID"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/SOURCERECORD",
+          "name": "SOURCERECORD",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "SOURCERECORD"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/SOURCEID",
+          "name": "SOURCEID",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "SOURCEID"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/MSNDATE",
+          "name": "MSNDATE",
+          "description": "mission date",
+          "dataType": "sc:Date",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "MSNDATE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/CONFLICT",
+          "name": "CONFLICT",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "CONFLICT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/THEATER",
+          "name": "THEATER",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "THEATER"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/COUNTRYFLYINGMISSION",
+          "name": "COUNTRYFLYINGMISSION",
+          "description": "country flying the mission",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "COUNTRYFLYINGMISSION"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/MILSERVICE",
+          "name": "MILSERVICE",
+          "description": "military service flying the mission",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "MILSERVICE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/NUMBEREDAIRFORCE",
+          "name": "NUMBEREDAIRFORCE",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "NUMBEREDAIRFORCE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/AIRFORCEGROUP",
+          "name": "AIRFORCEGROUP",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "AIRFORCEGROUP"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/AIRFORCESQDN",
+          "name": "AIRFORCESQDN",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "AIRFORCESQDN"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/UNIT",
+          "name": "UNIT",
+          "description": "flying unit",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "UNIT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/CALLSIGN",
+          "name": "CALLSIGN",
+          "description": "mission callsign",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "CALLSIGN"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/AIRCRAFT_ORIGINAL",
+          "name": "AIRCRAFT_ORIGINAL",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "AIRCRAFT_ORIGINAL"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/AIRCRAFT_ROOT",
+          "name": "AIRCRAFT_ROOT",
+          "description": "aircraft type (root designation)",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "AIRCRAFT_ROOT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/MISSIONID",
+          "name": "MISSIONID",
+          "description": "mission number (reused across units and days)",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "MISSIONID"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/MFUNC",
+          "name": "MFUNC",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "MFUNC"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/MFUNC_DESC",
+          "name": "MFUNC_DESC",
+          "description": "mission function",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "MFUNC_DESC"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/SERVICESUPPORTED",
+          "name": "SERVICESUPPORTED",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "SERVICESUPPORTED"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/OPERATIONSUPPORTED",
+          "name": "OPERATIONSUPPORTED",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "OPERATIONSUPPORTED"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TAKEOFFLOCATION",
+          "name": "TAKEOFFLOCATION",
+          "description": "take-off base",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TAKEOFFLOCATION"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TAKEOFFLATDEG",
+          "name": "TAKEOFFLATDEG",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TAKEOFFLATDEG"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TAKEOFFLATDECIMAL",
+          "name": "TAKEOFFLATDECIMAL",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TAKEOFFLATDECIMAL"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TAKEOFFLATDD_DDD",
+          "name": "TAKEOFFLATDD_DDD",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TAKEOFFLATDD_DDD"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TAKEOFFLONDEG",
+          "name": "TAKEOFFLONDEG",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TAKEOFFLONDEG"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TAKEOFFLONDECIMAL",
+          "name": "TAKEOFFLONDECIMAL",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TAKEOFFLONDECIMAL"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TAKEOFFLONDDD_DDD",
+          "name": "TAKEOFFLONDDD_DDD",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TAKEOFFLONDDD_DDD"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/FLTHOURS",
+          "name": "FLTHOURS",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "FLTHOURS"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/NUMOFACFT",
+          "name": "NUMOFACFT",
+          "description": "number of aircraft",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "NUMOFACFT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTPRIORITY",
+          "name": "TGTPRIORITY",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTPRIORITY"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLOCATIONNAME",
+          "name": "TGTLOCATIONNAME",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLOCATIONNAME"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLATDEG_IND60",
+          "name": "TGTLATDEG_IND60",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLATDEG_IND60"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLATDECIMAL_IND60",
+          "name": "TGTLATDECIMAL_IND60",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLATDECIMAL_IND60"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLATDD_DDD_IND60",
+          "name": "TGTLATDD_DDD_IND60",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLATDD_DDD_IND60"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLONDEG_IND60",
+          "name": "TGTLONDEG_IND60",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLONDEG_IND60"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLONDECIMAL_IND60",
+          "name": "TGTLONDECIMAL_IND60",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLONDECIMAL_IND60"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLONDDD_DDD_IND60",
+          "name": "TGTLONDDD_DDD_IND60",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLONDDD_DDD_IND60"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTORIGCOORDS",
+          "name": "TGTORIGCOORDS",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTORIGCOORDS"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTORIGCOORDSFORMAT",
+          "name": "TGTORIGCOORDSFORMAT",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTORIGCOORDSFORMAT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTORIGCOORDSPRECISION",
+          "name": "TGTORIGCOORDSPRECISION",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTORIGCOORDSPRECISION"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTCOUNTRY",
+          "name": "TGTCOUNTRY",
+          "description": "target country as recorded",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTCOUNTRY"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTTYPE",
+          "name": "TGTTYPE",
+          "description": "target type as recorded",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTTYPE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTID",
+          "name": "TGTID",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTID"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTINDUSTRY",
+          "name": "TGTINDUSTRY",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTINDUSTRY"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTCONTROL",
+          "name": "TGTCONTROL",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTCONTROL"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTWEATHER",
+          "name": "TGTWEATHER",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTWEATHER"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTCLOUDCOVER",
+          "name": "TGTCLOUDCOVER",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTCLOUDCOVER"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTCLOUDBASE",
+          "name": "TGTCLOUDBASE",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTCLOUDBASE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/WEAPONTYPE",
+          "name": "WEAPONTYPE",
+          "description": "weapon type",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "WEAPONTYPE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/NUMWEAPONSLOADED",
+          "name": "NUMWEAPONSLOADED",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "NUMWEAPONSLOADED"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/NUMWEAPONSJETTISONED",
+          "name": "NUMWEAPONSJETTISONED",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "NUMWEAPONSJETTISONED"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/NUMWEAPONSRETURNED",
+          "name": "NUMWEAPONSRETURNED",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "NUMWEAPONSRETURNED"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/NUMWEAPONSDELIVERED",
+          "name": "NUMWEAPONSDELIVERED",
+          "description": "number of weapons delivered",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "NUMWEAPONSDELIVERED"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/WEAPONSLOADEDWEIGHT",
+          "name": "WEAPONSLOADEDWEIGHT",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "WEAPONSLOADEDWEIGHT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/WEAPONSJETTISONEDWEIGHT",
+          "name": "WEAPONSJETTISONEDWEIGHT",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "WEAPONSJETTISONEDWEIGHT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/WEAPONSRETURNEDWEIGHT",
+          "name": "WEAPONSRETURNEDWEIGHT",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "WEAPONSRETURNEDWEIGHT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/WEAPONSDELIVEREDWEIGHT",
+          "name": "WEAPONSDELIVEREDWEIGHT",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "WEAPONSDELIVEREDWEIGHT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/DELIVERYTACTIC",
+          "name": "DELIVERYTACTIC",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "DELIVERYTACTIC"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/SIGHTINGNAVMETHOD",
+          "name": "SIGHTINGNAVMETHOD",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "SIGHTINGNAVMETHOD"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/RELEASEFLTSPEED",
+          "name": "RELEASEFLTSPEED",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "RELEASEFLTSPEED"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/RELEASEALTITUDE",
+          "name": "RELEASEALTITUDE",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "RELEASEALTITUDE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/PERIODOFDAY",
+          "name": "PERIODOFDAY",
+          "description": "period of day code",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "PERIODOFDAY"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TIMEONTARGET",
+          "name": "TIMEONTARGET",
+          "description": "time on target (HHMM)",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TIMEONTARGET"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TIMEOFFTARGET",
+          "name": "TIMEOFFTARGET",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TIMEOFFTARGET"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/WEAPONIMPACT",
+          "name": "WEAPONIMPACT",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "WEAPONIMPACT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/RESULTSBDA",
+          "name": "RESULTSBDA",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "RESULTSBDA"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/COMMENTS",
+          "name": "COMMENTS",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "COMMENTS"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/SORTIEDUPLICATE",
+          "name": "SORTIEDUPLICATE",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "SORTIEDUPLICATE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/VISIBILITY",
+          "name": "VISIBILITY",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "VISIBILITY"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/KMLLATDEGDECIMAL",
+          "name": "KMLLATDEGDECIMAL",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "KMLLATDEGDECIMAL"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/KMLLONDEGDECIMAL",
+          "name": "KMLLONDEGDECIMAL",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "KMLLONDEGDECIMAL"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/KMLDATETIME",
+          "name": "KMLDATETIME",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "KMLDATETIME"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/ADDITIONALINFO",
+          "name": "ADDITIONALINFO",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "ADDITIONALINFO"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/ID",
+          "name": "ID",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "ID"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLATROUNDPT25",
+          "name": "TGTLATROUNDPT25",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLATROUNDPT25"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLONROUNDPT25",
+          "name": "TGTLONROUNDPT25",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLONROUNDPT25"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/GUNMISSILEBOMBTYPE",
+          "name": "GUNMISSILEBOMBTYPE",
+          "description": "THOR source column",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "GUNMISSILEBOMBTYPE"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLATROUNDPT125",
+          "name": "TGTLATROUNDPT125",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLATROUNDPT125"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLONROUNDPT125",
+          "name": "TGTLONROUNDPT125",
+          "description": "THOR source column",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLONROUNDPT125"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/WEAPONTYPEWEIGHT",
+          "name": "WEAPONTYPEWEIGHT",
+          "description": "unit weight of the weapon type, pounds",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "WEAPONTYPEWEIGHT"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLATDEG_WGS84",
+          "name": "TGTLATDEG_WGS84",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLATDEG_WGS84"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLATDECIMAL_WGS84",
+          "name": "TGTLATDECIMAL_WGS84",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLATDECIMAL_WGS84"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLATDD_DDD_WGS84",
+          "name": "TGTLATDD_DDD_WGS84",
+          "description": "target latitude, decimal degrees, WGS84",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLATDD_DDD_WGS84"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLONDEG_WGS84",
+          "name": "TGTLONDEG_WGS84",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLONDEG_WGS84"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLONDECIMAL_WGS84",
+          "name": "TGTLONDECIMAL_WGS84",
+          "description": "THOR source column",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLONDECIMAL_WGS84"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/TGTLONDDD_DDD_WGS84",
+          "name": "TGTLONDDD_DDD_WGS84",
+          "description": "target longitude, decimal degrees, WGS84",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "TGTLONDDD_DDD_WGS84"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/is_valid_coord",
+          "name": "is_valid_coord",
+          "description": "target lat/lon present, non-zero and inside the SE-Asia bounding box",
+          "dataType": "sc:Boolean",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "is_valid_coord"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/campaign_phase",
+          "name": "campaign_phase",
+          "description": "campaign phase id from config/phases.yaml",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "campaign_phase"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/WEAPONTYPECLASS",
+          "name": "WEAPONTYPECLASS",
+          "description": "weapon class derived from WEAPONTYPE (config/weapon_classes.yaml)",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "WEAPONTYPECLASS"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/is_synthetic",
+          "name": "is_synthetic",
+          "description": "true for rows made by the generator (thor fill); false for original records",
+          "dataType": "sc:Boolean",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "is_synthetic"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/fill_mode",
+          "name": "fill_mode",
+          "description": "impute, temporal_gap or rebalance for synthetic rows; null for original records",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "fill_mode"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/filled_columns",
+          "name": "filled_columns",
+          "description": "comma-separated columns whose values came from the generator",
+          "dataType": "sc:Text",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "filled_columns"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/source_record_id",
+          "name": "source_record_id",
+          "description": "for imputed copies: RECORD_ID of the original record that was copied",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "source_record_id"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/has_imputed_version",
+          "name": "has_imputed_version",
+          "description": "true for original records that have an imputed synthetic copy",
+          "dataType": "sc:Boolean",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "has_imputed_version"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -588,6 +588,33 @@ class PanelCfg(_Strict):
     forecast: PanelForecastCfg = Field(default_factory=PanelForecastCfg)
 
 
+class SiteCfg(_Strict):
+    """Static web map (`thor site`): H3 hexagons as vector tiles in one PMTiles file."""
+
+    enabled: bool = True
+    # web-map zoom -> H3 resolution drawn at that zoom (coarser cells when zoomed out)
+    zoom_resolutions: dict[int, int] = Field(
+        default_factory=lambda: {3: 3, 4: 3, 5: 4, 6: 4, 7: 5, 8: 6}
+    )
+    drop_duplicates_rule: str | None = "thor_faq"
+    title: str = "THOR Vietnam: recorded air strikes per hexagon"
+    port: int = 8765  # `thor site --serve` (127.0.0.1 only)
+    maplibre_version: str = "4"  # npm major versions loaded from unpkg by the page
+    pmtiles_js_version: str = "3"
+
+    @field_validator("zoom_resolutions")
+    @classmethod
+    def _zooms(cls, v: dict[int, int]) -> dict[int, int]:
+        if not v:
+            raise ValueError("site.zoom_resolutions is empty")
+        if any(not 0 <= z <= 15 for z in v) or any(not 0 <= r <= 10 for r in v.values()):
+            raise ValueError("site.zoom_resolutions: zooms 0-15, H3 resolutions 0-10")
+        zs = sorted(v)
+        if any(v[a] > v[b] for a, b in itertools.pairwise(zs)):
+            raise ValueError("site.zoom_resolutions: resolution must not fall as zoom rises")
+        return v
+
+
 class MissionsCfg(_Strict):
     """Two-table synthesis (`thor synth-missions`): missions and their strike records."""
 
@@ -623,6 +650,17 @@ class MissionsCfg(_Strict):
     qa: bool = True  # mostlyai-qa report (the MOSTLY AI home is synth.local_dir)
 
 
+class CardCfg(_Strict):
+    """Documentation of the output data (`thor card`): datasheet, dataset card, Croissant."""
+
+    enabled: bool = True
+    name: str = "thor-vietnam-filled"
+    title: str = "THOR Vietnam: cleaned, quality-checked records with flagged gap filling"
+    version: str = "1.0.0"
+    homepage: str | None = None  # where the data will be published (null: not published)
+    store: Literal["filled", "processed"] = "filled"  # which store the Croissant file describes
+
+
 class Settings(_Strict):
     seed: int = 42
     paths: PathsCfg
@@ -637,7 +675,9 @@ class Settings(_Strict):
     quality: QualityCfg = Field(default_factory=QualityCfg)
     evaluate: EvaluateCfg = Field(default_factory=EvaluateCfg)
     panel: PanelCfg = Field(default_factory=PanelCfg)
+    site: SiteCfg = Field(default_factory=SiteCfg)
     missions: MissionsCfg = Field(default_factory=MissionsCfg)
+    card: CardCfg = Field(default_factory=CardCfg)
 
     # populated by load_config, not part of the YAML
     _phases: PhaseTable | None = None

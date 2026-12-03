@@ -1,0 +1,59 @@
+{
+  "records": 3539202,
+  "duplicates_rule": "thor_faq",
+  "duplicates_dropped": 941,
+  "zooms": [
+    {
+      "zoom": 3,
+      "h3_resolution": 3,
+      "cells": 202,
+      "tiles": 1,
+      "bytes": 8282
+    },
+    {
+      "zoom": 4,
+      "h3_resolution": 3,
+      "cells": 202,
+      "tiles": 4,
+      "bytes": 10366
+    },
+    {
+      "zoom": 5,
+      "h3_resolution": 4,
+      "cells": 905,
+      "tiles": 8,
+      "bytes": 37476
+    },
+    {
+      "zoom": 6,
+      "h3_resolution": 4,
+      "cells": 905,
+      "tiles": 16,
+      "bytes": 46553
+    },
+    {
+      "zoom": 7,
+      "h3_resolution": 5,
+      "cells": 4184,
+      "tiles": 47,
+      "bytes": 158150
+    },
+    {
+      "zoom": 8,
+      "h3_resolution": 6,
+      "cells": 19594,
+      "tiles": 147,
+      "bytes": 532108
+    }
+  ],
+  "pmtiles_bytes": 794089,
+  "legend_breaks_per_100km2": [
+    9.9,
+    46.0,
+    250.0,
+    1000.0,
+    3300.0,
+    9200.0
+  ],
+  "seconds": 61.0
+}
