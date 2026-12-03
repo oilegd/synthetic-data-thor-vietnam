@@ -1,7 +1,7 @@
 # thor-vietnam-synth
 
 A reproducible, laptop-sized pipeline for the US Air Force **THOR** Vietnam War bombing records
-(1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in eight stages:
+(1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in eleven stages:
 
 1. partitioned analytics that never load the full CSV into pandas;
 2. a detailed **data-quality audit** (80 checks: contracts, duplicates, coverage per source
@@ -13,7 +13,12 @@ A reproducible, laptop-sized pipeline for the US Air Force **THOR** Vietnam War 
 7. flagged, auditable filling of missing values and under-recorded months;
 8. an **evaluation** of all of it: hidden holdout values imputed by MOSTLY AI and by simple
    baselines, conformal prediction sets for the classifier (MAPIE), spatial cross-validation
-   and SDMetrics.
+   and SDMetrics;
+9. **cell-month panels** on PRIO-GRID and H3, with Getis-Ord Gi\* hotspots, Moran's I set
+   against the topology, and a next-month forecast benchmark;
+10. a **two-table MOSTLY AI generator** that keeps missions and their records together;
+11. a **static web map** (one PMTiles file, no tile server) and machine-readable **data
+    documentation**: a datasheet, a Hugging Face dataset card and Croissant metadata.
 
 > **Read this first.** Synthetic and imputed records are statistical artefacts, not historical
 > facts. Nothing in this repository may be used for unexploded-ordnance (UXO) survey or clearance,
@@ -69,6 +74,13 @@ flowchart LR
     filled --> views["thor describe --view<br/>real / augmented / synthetic"]
     filled --> evaluate["thor evaluate<br/>masked imputation, MAPIE,<br/>spatial CV, SDMetrics"]
     ml -. model .-> evaluate
+    store --> panel["thor panel<br/>PRIO-GRID / H3 panels,<br/>Gi*, Moran, forecast"]
+    tda -. monthly features .-> panel
+    store --> missions["thor synth-missions<br/>two-table MOSTLY AI,<br/>mission structure"]
+    flags -.-> panel
+    flags -.-> site["thor site<br/>H3 vector tiles,<br/>PMTiles + MapLibre"]
+    store --> site
+    filled --> card["thor card<br/>datasheet, dataset card,<br/>Croissant"]
 ```
 
 Every stage writes tables (`reports/tables/`), figures (`reports/figures/`) and a short markdown
@@ -107,12 +119,14 @@ parsed in several formats. Check `docs/schema.md` after `thor ingest`.
 **Run it:**
 
 ```bash
-uv run thor all                         # every stage, in order (~50 min on the full file)
-uv run thor ingest                      # ...or stage by stage: ingest quality describe ml tda map synth fill
+uv run thor all                         # every stage, in order (~1 h 50 min on the full file)
+uv run thor ingest                      # ...or stage by stage: ingest quality describe ml tda panel map
+                                        #   synth synth-missions fill evaluate site card
 uv run thor quality --fail-on error     # data-quality audit; exit code 1 if a contract is broken
 uv run thor fill --mode temporal_gap    # only one fill mode
 uv run thor describe --view augmented   # rebuild the descriptive report on real + filled rows
 uv run thor evaluate --only imputation  # one part of the evaluation (see `thor evaluate --help`)
+uv run thor site --serve                # build the web map and open it on http://127.0.0.1:8765
 
 # smaller profiles
 uv run thor make-sample                             # 1% random line sample -> data/raw/thor_sample_1pct.csv
@@ -133,20 +147,29 @@ full file, on a laptop with 12 logical CPUs, 16 GB RAM and no GPU:
 | stage | what it does | wall-clock | peak RAM |
 | --- | --- | ---: | ---: |
 | `thor ingest` | sanitise 2.6 GB CSV, infer types, clean, benchmark engines, partition, gaps, schema.md | 1 min 11 s | 7.9 GB |
+| `thor quality` | 79 checks: pandera contract, duplicate rules and Splink, coverage, validity, consistency, published totals | 3 min 48 s | 3.8 GB |
 | `thor describe` | lazy aggregates, 6 figures, descriptive.md | 9 s | 1.5 GB |
 | `thor ml` | 500k sample, Optuna (30 trials, 15 min box), final fit, SHAP | 11 min 30 s | 0.9 GB |
 | `thor tda` | 95 monthly Rips diagrams (≤ 3,000 points each), Mapper, regression | 5 min 28 s | 0.7 GB |
+| `thor panel` | PRIO-GRID and H3 cell-month panels, Gi\* (9,999 permutations), Moran's I, forecast benchmark | 1 min 29 s | 1.2 GB |
 | `thor map` | 7 lonboard HTML pages, GeoParquet (3.5 M points), datashader images | 39 s | 2.0 GB |
 | `thor synth` | 200k sample, MOSTLY AI training (20 min cap), 160k generated, QA, TSTR | 24 min 27 s | 8.0 GB |
+| `thor synth-missions` | 30,000 missions, two-table MOSTLY AI training (15 min cap per table), generation, QA | ~40 min ² | 6.6 GB |
 | `thor fill` | imputation (2 x 50k), temporal gaps, rebalancing, filled store, figures | 3 min 54 s | 3.4 GB |
 | `thor evaluate` | 4 masking tasks x 5 imputers, MAPIE, spatial CV (5+5 folds), SDMetrics, conformance | 13 min 38 s ¹ | 1.6 GB |
-| **total** | | **~47 min** | |
+| `thor site` | H3 counts at 4 resolutions, 223 vector tiles in one PMTiles file, MapLibre page | 1 min 20 s | 0.7 GB |
+| `thor card` | datasheet, dataset card and Croissant metadata (validated) from the filled store | 1 min 8 s | 0.3 GB |
+| **total** | | **~1 h 50 min** | |
 
 ¹ Sum of the stage's part timings. The measured run was paused by standby during spatial
 cross-validation, which takes 4 min 22 s on its own (same results).
 
-`thor synth` is dominated by the capped MOSTLY AI training run (`synth.max_training_time`,
-20 min). Lower it, or `synth.sample_size`, for a quicker run. No stage needs more than 8 GB,
+² Active time. The measured run took 3 h 5 min of wall-clock time, about 2 h 25 min of it in
+standby (lid closed).
+
+`thor synth` and `thor synth-missions` are dominated by the capped MOSTLY AI training runs
+(`synth.max_training_time`, 20 min; `missions.max_training_time`, 15 min per table). Lower
+them, or `synth.sample_size` and `missions.n_missions`, for a quicker run. No stage needs more than 8 GB,
 so a 16 GB laptop keeps headroom. Keep the machine awake during long stages: a laptop that
 goes into standby pauses the run (`scripts/measure.py` blocks Windows standby while it
 measures).
@@ -239,6 +262,42 @@ The `augmented` view (originals without an imputed copy, imputed copies and gap 
   synthetic rows give a weapon type the wrong weight or class, and 11.6% of synthetic
   targets lie outside their recorded country (3.0% of real ones).
 
+**Hotspots and a forecast benchmark** ([`reports/panel.md`](reports/panel.md)): records per
+0.5° PRIO-GRID cell and per H3 hexagon, month by month (116 months). Getis-Ord Gi\* with 9,999
+permutations and a 5% false-discovery rate finds the hot cells of each campaign phase. From
+November 1968 to April 1972, 143 hot cells hold 96% of the records. Moran's I agrees on both grids within
+0.05 in every phase, so the clustering is not an artefact of where cell edges fall. A
+LightGBM next-month forecast per cell has a much lower Poisson deviance than last month's
+value (33.6 vs 57.7), but a higher mean absolute error (22.7 vs 18.7). The test years
+include the end of the US air war, which no training year resembles.
+
+![Gi* hotspots per campaign phase](reports/figures/panel_hotspots.png)
+
+**Missions kept together** ([`reports/missions.md`](reports/missions.md)): a two-table MOSTLY AI
+generator (missions → records), trained on 24,000 missions and checked against 6,000 held-out
+ones. *Shuffled* deals real records out at random to missions of the same sizes, which is
+what a record-by-record generator would give.
+
+| within one mission | real | synthetic | shuffled |
+| --- | ---: | ---: | ---: |
+| records agree on target type | 71.8% | 42.2% | 11.2% |
+| records agree on the target coordinate | 69.4% | 7.4% | 3.5% |
+| median target spread (km) | 0 | 89 | 303 |
+
+Mission sizes match (TVD 0.021), and the QA overall accuracy is 0.907. The generator keeps
+part of the mission structure but not the shared target.
+
+**Web map** ([`reports/site/`](reports/site/)): `thor site --serve` opens records per H3
+hexagon by campaign phase. It is one 0.8 MB PMTiles file and one HTML page, so any static
+host can serve it, with no tile server or API key.
+
+![Web map of records per hexagon](reports/figures/site_map.png)
+
+**Data documentation**: `thor card` writes a [datasheet](docs/datasheet.md), a
+[Hugging Face dataset card](docs/dataset_card.md) and [Croissant metadata](docs/croissant.json)
+with the Responsible-AI fields. Every number in them comes from the data and the stage
+summaries.
+
 ## Configuration
 
 Everything lives in [`config/default.yaml`](config/default.yaml) (seed 42), validated with
@@ -257,6 +316,11 @@ pydantic, so typos fail loudly. Overlays: [`config/sample.yaml`](config/sample.y
 | `quality.*` | see the YAML | every data-quality threshold, the duplicate rules, Splink and boundary settings |
 | `quality.fail_on` | `never` | `error` or `warn` makes `thor quality` exit with code 1 |
 | `evaluate.*` | see the YAML | masking tasks and methods, conformal levels, spatial block size, SDMetrics sample sizes |
+| `panel.h3_resolution` / `permutations` | 4 / 9,999 | hexagon size; Gi\* permutations (fine enough p-values for the FDR cut) |
+| `panel.forecast.*` | train ≤ 1970, test 1972+ | forecast split, lags, LightGBM settings, k of precision@k |
+| `missions.key` | date, mission id, aircraft | what one mission is; `missions.n_missions` (30,000) and `max_training_time` (15 min per table) |
+| `site.zoom_resolutions` | zoom 3 → res 3 ... zoom 8 → res 6 | which H3 resolution the web map draws at each zoom |
+| `card.homepage` / `version` | null / 1.0.0 | where the documented data are published, and their version |
 
 Campaign phases ([`config/phases.yaml`](config/phases.yaml), with sources), the weapon-class
 rules ([`config/weapon_classes.yaml`](config/weapon_classes.yaml)) and the published figures the
@@ -282,6 +346,11 @@ and whether it was verified) are plain YAML.
 | evaluation | **MAPIE** | split-conformal prediction sets around the trained LightGBM booster |
 | | **SDMetrics** | quality, diagnostic and privacy (DCR, disclosure) metrics: a second opinion next to mostlyai-qa |
 | | scikit-learn `IterativeImputer`, LightGBM | MICE and MissForest-style baselines for the imputation benchmark |
+| spatial statistics | **esda** + **libpysal** | Getis-Ord Gi\* (permutation inference, kept simulations) and Moran's I |
+| | **polars-h3** | H3 cells, neighbours, parents and boundaries inside Polars expressions |
+| web map | **pmtiles** + **mapbox-vector-tile** | vector tiles in one file that any static host can serve with range requests |
+| | MapLibre GL JS + PMTiles JS | the page's renderer, loaded from unpkg (no API key) |
+| data documentation | **mlcroissant** | builds and validates Croissant metadata with the Responsible-AI fields |
 | CLI / config / logs | Typer, OmegaConf + pydantic, loguru + rich | small, typed, readable |
 
 Where a library's current API forced a workaround (giotto-tda vs scikit-learn and plotly,
@@ -293,11 +362,12 @@ are in [`docs/methodology.md`](docs/methodology.md#15-deviations-from-the-brief)
 ```text
 config/            default.yaml, sample.yaml, fixture.yaml, phases.yaml, weapon_classes.yaml,
                    references.yaml
-src/thor_synth/    cli, config, io, ingest, quality, describe, ml, tda, maps, synth, fill,
-                   evaluate, plotting
+src/thor_synth/    cli, config, io, ingest, quality, describe, ml, tda, panel, maps, synth,
+                   missions, fill, evaluate, webmap, card, plotting
 notebooks/         01_eda, 02_tda, 03_synthetic (thin: everything is imported from src)
 tests/             2,000-row fake fixture (+ generator script) and pytest suites
-docs/              schema.md (generated at ingest), methodology.md
+docs/              schema.md (generated at ingest), methodology.md, datasheet.md,
+                   dataset_card.md, croissant.json (generated by `thor card`)
 reports/           markdown reports, tables and figures from the full-data run
 scripts/           measure.py (runtime/memory), run_notebooks.py
 data/              raw/, interim/, processed/ (git-ignored)
@@ -306,8 +376,8 @@ data/              raw/, interim/, processed/ (git-ignored)
 ## Tests and CI
 
 ```bash
-uv run pytest            # fast suite on the fixture (~1 min); no MOSTLY AI training
-uv run pytest -m slow    # only the slow test: a tiny MOSTLY AI training run, locally (~3 min)
+uv run pytest            # fast suite on the fixture (~20 min on the laptop); no MOSTLY AI training
+uv run pytest -m slow    # only the slow tests: tiny MOSTLY AI runs, one and two tables, locally
 uv run ruff check . && uv run ruff format --check .
 ```
 
@@ -329,7 +399,16 @@ The tests cover:
 * the **evaluation** metrics on hand-computed values, and each baseline on a planted signal
   (LightGBM must recover a column the others determine, MICE a linear coordinate); MAPIE
   must reach its nominal coverage on a toy problem, SDMetrics must run under pandas 3, and
-  the conformance check must flag a defect a generator invents.
+  the conformance check must flag a defect a generator invents;
+* the **panels**: PRIO-GRID ids against known cells, Gi\* on a planted hotspot and on a
+  sparse surface (no cold spots from ties), Moran's I on random vs smooth surfaces, a forecast
+  that must beat persistence on an autoregressive panel and may only use past months;
+* the **two-table generator**: coherence, spread and size measures on planted missions, the
+  shuffled baseline, the column assignment and the split by mission (a stub generator keeps
+  these fast);
+* the **web map and data documentation**: tile maths against the slippy-map formula, a
+  hexagon on every tile it touches, byte ranges from the local server, valid YAML in the
+  dataset card, and Croissant records read back through `mlcroissant`.
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and the fast
 tests on every push and pull request.
@@ -353,10 +432,15 @@ tests on every push and pull request.
   data with that weight.
 * **Statistical caveats:**
   * the tonnage proxy is a lower bound;
-  * the TDA result is negative for forecasting;
+  * the TDA result is negative for forecasting, and the cell-level forecast loses to
+    last month's value on mean absolute error;
+  * Gi\* hotspots and the web map count recorded target coordinates, so they show where the
+    surviving records place targets as much as where bombs fell;
   * TSTR shows what a model trained on synthetic data loses compared with real data;
-  * MOSTLY AI training on a CPU is capped at 20 minutes, so the generator is not tuned to
-    convergence.
+  * synthetic missions keep target types together better than shuffled records, but scatter
+    their targets (median spread 89 km against 0 km in real missions);
+  * MOSTLY AI training on a CPU is capped (20 minutes for `thor synth`, 15 minutes per table
+    for `thor synth-missions`), so the generators are not tuned to convergence.
 
 ## Credits and licence
 
@@ -368,4 +452,6 @@ tests on every push and pull request.
 * **Synthetic data:** generated with the open-source [MOSTLY AI Synthetic Data
   SDK](https://github.com/mostly-ai/mostlyai) in local mode.
 * **Basemaps:** Esri World Gray Canvas (static images) and OpenFreeMap / OpenStreetMap
-  contributors (interactive maps), with attribution on every figure.
+  contributors (interactive maps and the web map), with attribution on every figure.
+* **Grids:** PRIO-GRID cell ids (Tollefsen, Strand & Buhaug, 2012, *Journal of Peace
+  Research* 49(2)) and Uber's H3 hexagons. The web map uses MapLibre GL JS and PMTiles JS.
