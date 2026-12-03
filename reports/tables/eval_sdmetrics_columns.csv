@@ -1,0 +1,17 @@
+Column,Metric,Score
+WEAPONTYPE,TVComplement,0.8595
+AIRCRAFT_ROOT,TVComplement,0.9265
+MFUNC_DESC,TVComplement,0.9317
+TGTCOUNTRY,TVComplement,0.9372
+TGTTYPE,TVComplement,0.9466
+MILSERVICE,TVComplement,0.9491
+WEAPONTYPECLASS,TVComplement,0.9498
+NUMWEAPONSDELIVERED,KSComplement,0.9507
+LON,KSComplement,0.9589
+LAT,KSComplement,0.9702
+year,TVComplement,0.9729
+campaign_phase,TVComplement,0.9738
+WEAPONTYPEWEIGHT,KSComplement,0.9751
+day,TVComplement,0.9758
+month,TVComplement,0.9839
+PERIODOFDAY,TVComplement,0.9936

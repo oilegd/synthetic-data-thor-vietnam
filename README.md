@@ -1,7 +1,7 @@
 # thor-vietnam-synth
 
 A reproducible, laptop-sized pipeline for the US Air Force **THOR** Vietnam War bombing records
-(1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in seven stages:
+(1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in eight stages:
 
 1. partitioned analytics that never load the full CSV into pandas;
 2. a detailed **data-quality audit** (80 checks: contracts, duplicates, coverage per source
@@ -10,7 +10,10 @@ A reproducible, laptop-sized pipeline for the US Air Force **THOR** Vietnam War 
 4. topological data analysis of where targets were;
 5. interactive and static maps;
 6. a **MOSTLY AI** generator trained **locally** (no API key);
-7. flagged, auditable filling of missing values and under-recorded months.
+7. flagged, auditable filling of missing values and under-recorded months;
+8. an **evaluation** of all of it: hidden holdout values imputed by MOSTLY AI and by simple
+   baselines, conformal prediction sets for the classifier (MAPIE), spatial cross-validation
+   and SDMetrics.
 
 > **Read this first.** Synthetic and imputed records are statistical artefacts, not historical
 > facts. Nothing in this repository may be used for unexploded-ordnance (UXO) survey or clearance,
@@ -64,6 +67,8 @@ flowchart LR
     ingest -. flagged gaps .-> fill
     fill --> filled[("data/processed/thor_filled/<br/>originals + flagged<br/>synthetic rows")]
     filled --> views["thor describe --view<br/>real / augmented / synthetic"]
+    filled --> evaluate["thor evaluate<br/>masked imputation, MAPIE,<br/>spatial CV, SDMetrics"]
+    ml -. model .-> evaluate
 ```
 
 Every stage writes tables (`reports/tables/`), figures (`reports/figures/`) and a short markdown
@@ -107,6 +112,7 @@ uv run thor ingest                      # ...or stage by stage: ingest quality d
 uv run thor quality --fail-on error     # data-quality audit; exit code 1 if a contract is broken
 uv run thor fill --mode temporal_gap    # only one fill mode
 uv run thor describe --view augmented   # rebuild the descriptive report on real + filled rows
+uv run thor evaluate --only imputation  # one part of the evaluation (see `thor evaluate --help`)
 
 # smaller profiles
 uv run thor make-sample                             # 1% random line sample -> data/raw/thor_sample_1pct.csv
@@ -133,7 +139,11 @@ full file, on a laptop with 12 logical CPUs, 16 GB RAM and no GPU:
 | `thor map` | 7 lonboard HTML pages, GeoParquet (3.5 M points), datashader images | 39 s | 2.0 GB |
 | `thor synth` | 200k sample, MOSTLY AI training (20 min cap), 160k generated, QA, TSTR | 24 min 27 s | 8.0 GB |
 | `thor fill` | imputation (2 x 50k), temporal gaps, rebalancing, filled store, figures | 3 min 54 s | 3.4 GB |
+| `thor evaluate` | 4 masking tasks x 5 imputers, MAPIE, spatial CV (5+5 folds), SDMetrics, conformance | 13 min 38 s ¹ | 1.6 GB |
 | **total** | | **~47 min** | |
+
+¹ Sum of the stage's part timings. The measured run was paused by standby during spatial
+cross-validation, which takes 4 min 22 s on its own (same results).
 
 `thor synth` is dominated by the capped MOSTLY AI training run (`synth.max_training_time`,
 20 min). Lower it, or `synth.sample_size`, for a quicker run. No stage needs more than 8 GB,
@@ -211,6 +221,24 @@ The `augmented` view (originals without an imputed copy, imputed copies and gap 
 
 ![Real vs augmented monthly records](reports/figures/fill_monthly_real_vs_augmented.png)
 
+**How far to trust it** ([`reports/evaluation.md`](reports/evaluation.md)):
+
+* **Imputation.** Hidden holdout values were imputed again. MOSTLY AI is never the most
+  accurate imputer (LightGBM recovers 73% of weapon classes, MOSTLY AI 51%), but it keeps
+  the distribution of target types and mission functions best (TVD 0.070 and 0.038). An
+  imputed coordinate is off by a median of 153 km (LightGBM: 108 km), so it is a plausible
+  draw for the region, not a location.
+* **Conformal sets.** At 90% confidence they cover 88.8% of the 1972–75 rows, but almost
+  never the rare classes (guided bombs 0.4%, mines 0%). The guarantee is marginal, not per
+  class.
+* **Spatial cross-validation.** Holding out 1° blocks costs 14% of macro-F1 (0.353 →
+  0.305).
+* **SDMetrics.** Quality 0.925 with shared bins (0.867 as reported, see the methodology) and
+  no sign of memorisation (DCR overfitting protection 0.994).
+* **Conformance.** The checks of `thor quality` find what the generator invents: 2% of
+  synthetic rows give a weapon type the wrong weight or class, and 11.6% of synthetic
+  targets lie outside their recorded country (3.0% of real ones).
+
 ## Configuration
 
 Everything lives in [`config/default.yaml`](config/default.yaml) (seed 42), validated with
@@ -228,6 +256,7 @@ pydantic, so typos fail loudly. Overlays: [`config/sample.yaml`](config/sample.y
 | `fill.temporal.max_rows` | 200,000 | safety cap on generated gap records |
 | `quality.*` | see the YAML | every data-quality threshold, the duplicate rules, Splink and boundary settings |
 | `quality.fail_on` | `never` | `error` or `warn` makes `thor quality` exit with code 1 |
+| `evaluate.*` | see the YAML | masking tasks and methods, conformal levels, spatial block size, SDMetrics sample sizes |
 
 Campaign phases ([`config/phases.yaml`](config/phases.yaml), with sources), the weapon-class
 rules ([`config/weapon_classes.yaml`](config/weapon_classes.yaml)) and the published figures the
@@ -250,18 +279,22 @@ and whether it was verified) are plain YAML.
 | | **Splink** (DuckDB) | Fellegi–Sunter scoring of near-duplicates within one flight and weapon |
 | | Natural Earth 1:50m + shapely | public-domain borders, rasterised once for a fast point-in-country test |
 | synthetic data | **MOSTLY AI SDK, local mode** | TabularARGN on CPU, conditional seeding and imputation, QA report; no API key, no upload |
+| evaluation | **MAPIE** | split-conformal prediction sets around the trained LightGBM booster |
+| | **SDMetrics** | quality, diagnostic and privacy (DCR, disclosure) metrics: a second opinion next to mostlyai-qa |
+| | scikit-learn `IterativeImputer`, LightGBM | MICE and MissForest-style baselines for the imputation benchmark |
 | CLI / config / logs | Typer, OmegaConf + pydantic, loguru + rich | small, typed, readable |
 
 Where a library's current API forced a workaround (giotto-tda vs scikit-learn and plotly,
 lonboard and contextily changes, the MOSTLY AI local server binding), the change and the reason
-are in [`docs/methodology.md`](docs/methodology.md#11-deviations-from-the-brief).
+are in [`docs/methodology.md`](docs/methodology.md#12-deviations-from-the-brief).
 
 ## Repository layout
 
 ```text
 config/            default.yaml, sample.yaml, fixture.yaml, phases.yaml, weapon_classes.yaml,
                    references.yaml
-src/thor_synth/    cli, config, io, ingest, quality, describe, ml, tda, maps, synth, fill, plotting
+src/thor_synth/    cli, config, io, ingest, quality, describe, ml, tda, maps, synth, fill,
+                   evaluate, plotting
 notebooks/         01_eda, 02_tda, 03_synthetic (thin: everything is imported from src)
 tests/             2,000-row fake fixture (+ generator script) and pytest suites
 docs/              schema.md (generated at ingest), methodology.md
@@ -292,7 +325,11 @@ The tests cover:
   fixture and must report exactly the rows of a defect planted on purpose (a dropped column,
   an impossible coordinate, a placeholder count, a clock time of `2575`, a copy from another
   source system, a 100 m near-duplicate for Splink, a target in the wrong country of a fake
-  border file, a missing source-month, ...).
+  border file, a missing source-month, ...);
+* the **evaluation** metrics on hand-computed values, and each baseline on a planted signal
+  (LightGBM must recover a column the others determine, MICE a linear coordinate); MAPIE
+  must reach its nominal coverage on a toy problem, SDMetrics must run under pandas 3, and
+  the conformance check must flag a defect a generator invents.
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and the fast
 tests on every push and pull request.

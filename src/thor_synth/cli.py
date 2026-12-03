@@ -1,4 +1,4 @@
-"""Typer CLI: ``thor ingest | quality | describe | ml | tda | map | synth | fill | all``."""
+"""Typer CLI: ``thor ingest | quality | describe | ml | tda | map | synth | fill | evaluate | all``."""
 
 from __future__ import annotations
 
@@ -157,10 +157,42 @@ def fill(
     stage.run(_cfg(), force, modes=mode or None)
 
 
+@app.command()
+def evaluate(
+    force: Force = False,
+    only: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--only",
+            "-o",
+            help="Run only these parts (repeatable): imputation | conformal | spatial_cv | "
+            "sdmetrics | conformance | integrity. Default: every part enabled in the config.",
+        ),
+    ] = None,
+) -> None:
+    """Masked-imputation benchmark, conformal sets, spatial CV, SDMetrics, conformance."""
+    from thor_synth import evaluate as stage
+
+    unknown = [p for p in only or [] if p not in stage.PARTS]
+    if unknown:
+        raise typer.BadParameter(f"unknown parts {unknown}; choose from {list(stage.PARTS)}")
+    stage.run(_cfg(), force, parts=only or None)
+
+
 @app.command("all")
 def all_(force: Force = False) -> None:
     """Run every stage in order (each one skips if its outputs are up to date)."""
-    from thor_synth import describe, fill, ingest, maps, ml, quality, synth, tda
+    from thor_synth import (
+        describe,
+        evaluate,
+        fill,
+        ingest,
+        maps,
+        ml,
+        quality,
+        synth,
+        tda,
+    )
 
     for name, mod in [
         ("ingest", ingest),
@@ -171,6 +203,7 @@ def all_(force: Force = False) -> None:
         ("map", maps),
         ("synth", synth),
         ("fill", fill),
+        ("evaluate", evaluate),
     ]:
         logger.info(f"===== {name} =====")
         mod.run(_cfg(), force)

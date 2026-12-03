@@ -1,0 +1,11 @@
+scheme,fold,n_test,test_blocks,macro_f1,balanced_accuracy,accuracy
+random K-fold,1,19999,94,0.3621,0.3301,0.5320
+random K-fold,2,19999,93,0.3576,0.3268,0.5360
+random K-fold,3,19999,95,0.3553,0.3261,0.5332
+random K-fold,4,19999,94,0.3496,0.3216,0.5346
+random K-fold,5,19999,99,0.3409,0.3137,0.5376
+spatial blocks (1 deg),1,19999,24,0.3272,0.2991,0.5887
+spatial blocks (1 deg),2,19999,25,0.3016,0.2731,0.4748
+spatial blocks (1 deg),3,19999,26,0.2878,0.2643,0.5233
+spatial blocks (1 deg),4,19999,27,0.2678,0.2589,0.5131
+spatial blocks (1 deg),5,19999,25,0.3407,0.3150,0.5507

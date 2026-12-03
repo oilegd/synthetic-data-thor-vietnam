@@ -34,3 +34,8 @@ fill:
   rebalance: {max_rows: 2000}
 quality:
   data_fraction: 0.01   # published totals are scaled to the 1% sample
+evaluate:
+  imputation: {n_rows: 2000, train_rows: 20000}
+  conformal: {sample_size: 40000}
+  spatial_cv: {sample_size: 40000}
+  sdmetrics: {n_rows: 5000, privacy_rows: 1000, privacy_reference_rows: 3000}

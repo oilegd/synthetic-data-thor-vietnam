@@ -455,6 +455,85 @@ class WeaponClassTable(_Strict):
 
 
 # --------------------------------------------------------------------------- root
+# --------------------------------------------------------------------------- evaluate
+class ImputationTask(_Strict):
+    """One masking test: hide ``mask`` in real holdout rows, impute, score ``column``."""
+
+    column: str  # model-frame name; LATLON = the coordinates
+    mask: list[str] = Field(default_factory=list)  # hidden together (default: the column)
+
+    @property
+    def hidden(self) -> list[str]:
+        return list(dict.fromkeys([self.column, *self.mask]))
+
+
+def _default_tasks() -> list[ImputationTask]:
+    return [
+        ImputationTask(
+            column="WEAPONTYPECLASS", mask=["WEAPONTYPECLASS", "WEAPONTYPE", "WEAPONTYPEWEIGHT"]
+        ),
+        ImputationTask(column="LATLON"),
+        ImputationTask(column="TGTTYPE"),
+        ImputationTask(column="MFUNC_DESC"),
+    ]
+
+
+class ImputationEvalCfg(_Strict):
+    """Masking test: hide known values in the real holdout, impute them, compare."""
+
+    enabled: bool = True
+    tasks: list[ImputationTask] = Field(default_factory=_default_tasks)
+    n_rows: int = 5_000  # masked holdout rows per task
+    train_rows: int = 50_000  # training rows the baselines learn from
+    methods: list[Literal["mode", "hot_deck", "lightgbm", "mice", "mostly_ai"]] = Field(
+        default_factory=lambda: ["mode", "hot_deck", "lightgbm", "mice", "mostly_ai"]
+    )
+    hot_deck_strata: list[list[str]] = Field(
+        default_factory=lambda: [["year", "month", "AIRCRAFT_ROOT"], ["year", "month"]]
+    )
+    lgbm_rounds: int = 200
+    max_classes: int = 30  # LightGBM predicts the most frequent classes (+ other)
+    mice_max_iter: int = 10
+    mice_max_levels: int = 20  # categoricals one-hot encoded for MICE if this small
+    within_km: float = 25.0  # coordinate imputations closer than this count as near
+
+
+class ConformalCfg(_Strict):
+    enabled: bool = True
+    sample_size: int = 200_000  # labelled rows from the calibration and test years
+    confidence_levels: list[float] = Field(default_factory=lambda: [0.8, 0.9, 0.95])
+    scores: list[Literal["lac", "aps"]] = Field(default_factory=lambda: ["lac", "aps"])
+
+
+class SpatialCVCfg(_Strict):
+    enabled: bool = True
+    block_deg: float = 1.0  # side of the square blocks held out together
+    n_splits: int = 5
+    sample_size: int = 100_000
+    rounds: int = 300  # boosting rounds (fixed: no early-stopping split inside a fold)
+
+
+class SDMetricsCfg(_Strict):
+    enabled: bool = True
+    n_rows: int = 20_000  # rows of real (training), holdout and synthetic data compared
+    privacy: bool = True
+    # The privacy metrics cost (synthetic rows x reference rows): NewRowSynthesis and
+    # DisclosureProtection scan the reference once per synthetic row in pandas.
+    privacy_rows: int = 2_000  # synthetic rows checked
+    privacy_reference_rows: int = 5_000  # real (and holdout) rows they are compared with
+    known_columns: list[str] = Field(default_factory=lambda: ["year", "month", "AIRCRAFT_ROOT"])
+    sensitive_columns: list[str] = Field(default_factory=lambda: ["TGTCOUNTRY"])
+
+
+class EvaluateCfg(_Strict):
+    imputation: ImputationEvalCfg = Field(default_factory=ImputationEvalCfg)
+    conformal: ConformalCfg = Field(default_factory=ConformalCfg)
+    spatial_cv: SpatialCVCfg = Field(default_factory=SpatialCVCfg)
+    sdmetrics: SDMetricsCfg = Field(default_factory=SDMetricsCfg)
+    conformance: bool = True  # run the validity/consistency checks on synthetic rows too
+    integrity: bool = True  # re-check the filled-store invariants
+
+
 class Settings(_Strict):
     seed: int = 42
     paths: PathsCfg
@@ -467,6 +546,7 @@ class Settings(_Strict):
     synth: SynthCfg
     fill: FillCfg
     quality: QualityCfg = Field(default_factory=QualityCfg)
+    evaluate: EvaluateCfg = Field(default_factory=EvaluateCfg)
 
     # populated by load_config, not part of the YAML
     _phases: PhaseTable | None = None

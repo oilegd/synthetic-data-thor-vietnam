@@ -1,0 +1,122 @@
+{
+  "imputation": {
+    "status": "done",
+    "figure": "figures/eval_imputation.png",
+    "seconds": 404.9,
+    "cached": true
+  },
+  "conformal": {
+    "status": "done",
+    "rows": {
+      "calibration": 68572,
+      "test": 131425,
+      "random_halves": [
+        99998,
+        99999
+      ]
+    },
+    "test_macro_f1": 0.26979599677541977,
+    "figure": "figures/eval_conformal_coverage.png",
+    "seconds": 19.6,
+    "cached": true
+  },
+  "spatial_cv": {
+    "status": "done",
+    "summary": [
+      {
+        "scheme": "random K-fold",
+        "macro_f1_mean": 0.353108282191663,
+        "macro_f1_sd": 0.008176011947693082,
+        "accuracy_mean": 0.5346867343367168
+      },
+      {
+        "scheme": "spatial blocks (1 deg)",
+        "macro_f1_mean": 0.3050063067951171,
+        "macro_f1_sd": 0.02940080212677283,
+        "accuracy_mean": 0.5301265063253162
+      }
+    ],
+    "rows": 99995,
+    "blocks": 127,
+    "params_from": "thor ml (tuned)",
+    "figure": "figures/eval_spatial_cv.png",
+    "seconds": 261.5
+  },
+  "sdmetrics": {
+    "status": "done",
+    "rows": {
+      "real": 20000,
+      "holdout": 20000,
+      "synthetic": 20000
+    },
+    "quality_score": 0.8668745788975396,
+    "quality_properties": {
+      "Column Shapes": 0.9534626193335408,
+      "Column Pair Trends": 0.7802865384615385
+    },
+    "diagnostic_score": 0.9998539053079584,
+    "diagnostic_properties": {
+      "Data Validity": 0.9997078106159167,
+      "Data Structure": 1.0,
+      "Constraint Validity": null
+    },
+    "pair_trends_shared_bins": 0.8974307692307693,
+    "quality_score_shared_bins": 0.9254466942821551,
+    "pairs_rebinned": 6,
+    "privacy": {
+      "subsample": 2000,
+      "reference_rows": 5000,
+      "known": [
+        "year",
+        "month",
+        "AIRCRAFT_ROOT"
+      ],
+      "sensitive": [
+        "TGTCOUNTRY"
+      ],
+      "dcr_baseline_protection": 0.3562845718701041,
+      "dcr_overfitting_protection": 0.994,
+      "new_row_synthesis": 0.9995,
+      "disclosure_protection": 0.6244265975469214
+    },
+    "seconds": 122.8,
+    "cached": true
+  },
+  "conformance": {
+    "status": "done",
+    "rows": {
+      "real": 159998,
+      "synthetic": 159998
+    },
+    "worse_checks": [
+      "consistency.fd.WEAPONTYPE->WEAPONTYPEWEIGHT",
+      "consistency.fd.WEAPONTYPE->WEAPONTYPECLASS",
+      "consistency.country_vs_coordinates"
+    ],
+    "seconds": 6.9,
+    "cached": true
+  },
+  "integrity": {
+    "status": "done",
+    "result": "pass",
+    "checks": {
+      "original_rows_preserved": true,
+      "one_copy_per_imputed_record": true,
+      "augmented_adds_up": true,
+      "total_adds_up": true,
+      "record_ids_unique": true,
+      "synthetic_rows_fully_flagged": true
+    },
+    "rows": {
+      "original": 4670420,
+      "real_in_filled": 4670420,
+      "augmented": 4823196,
+      "total": 4943189,
+      "synthetic_impute": 99993,
+      "synthetic_rebalance": 20000,
+      "synthetic_temporal_gap": 152776
+    },
+    "seconds": 1.9,
+    "cached": true
+  }
+}

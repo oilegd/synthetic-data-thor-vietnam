@@ -9,7 +9,8 @@ Contents: [1 Data](#1-data-and-provenance) · [2 Ingest](#2-ingest) ·
 [3 Data quality](#3-data-quality) · [4 Describe](#4-describe) · [5 ML](#5-machine-learning) ·
 [6 TDA](#6-topological-data-analysis) · [7 Maps](#7-maps) ·
 [8 Synthetic data](#8-synthetic-data-mostly-ai-local-mode) · [9 Gap filling](#9-gap-filling) ·
-[10 Reproducibility](#10-reproducibility) · [11 Deviations from the brief](#11-deviations-from-the-brief)
+[10 Evaluation](#10-evaluation) · [11 Reproducibility](#11-reproducibility) ·
+[12 Deviations from the brief](#12-deviations-from-the-brief)
 
 ## 1. Data and provenance
 
@@ -417,7 +418,142 @@ stand-in generator):
 * `RECORD_ID`s are unique;
 * every synthetic row is fully flagged.
 
-## 10. Reproducibility
+## 10. Evaluation
+
+`thor evaluate` asks how much the other stages can be trusted. Its six parts are independent;
+each one is skipped, with the reason in the report, when its input is missing.
+
+**Imputation: a masking test.** Real holdout rows (the 20% `thor synth` kept away from the
+generator) with a known value have that value hidden and imputed again. Each task hides the
+columns `thor fill` imputes together; for example, the weapon class is hidden together with
+the weapon type and weight, because the type alone gives the class away. Five methods fill
+the gaps:
+
+* **mode**: the most frequent value (median coordinates);
+* **hot deck**: a random donor from the same year, month and aircraft, else the same month,
+  else any row;
+* **LightGBM**: one gradient-boosted model per column, a single pass in the MissForest style;
+* **MICE**: chained equations (`IterativeImputer`), for coordinates and other numbers only;
+* **MOSTLY AI**: seeded generation, with every other column of the row given.
+
+Accuracy and macro-F1 measure row-by-row recovery. The total variation distance (TVD)
+between the imputed and the true value distribution measures whether the filled data keep
+the right *shares*, which is what any statistic computed on the filled store depends on.
+The two pull apart: the mode is often right but has the worst TVD, while a random donor has
+a low TVD and poor accuracy. Coordinates are scored by the great-circle error. The hidden
+values here are missing *completely at random*; the values `thor fill` imputes are missing
+because a source system did not record them, so these scores are an upper bound on the
+accuracy there.
+
+**Conformal prediction sets (MAPIE).** The `thor ml` booster is wrapped as a fitted
+scikit-learn classifier and calibrated with split conformal prediction:
+
+* **Calibration:** labelled rows from the validation year that the model never saw (rows
+  drawn by `thor ml` are excluded).
+* **Test:** the later years.
+* **Scores:** LAC, the plain probability score, and APS, cumulative probabilities, which
+  gives larger but more adaptive sets.
+* **Contrast:** the same rows shuffled into two random halves. These meet the
+  exchangeability assumption the coverage guarantee rests on; the time split does not.
+
+The gap between the two is the price of drift.
+
+**Spatial cross-validation.** The same classifier, the same parameters and a fixed number of
+rounds are scored with random K-fold and with K-fold over 1° x 1° blocks, so that targets
+near a test target are never in its training folds. The difference measures how much of the
+score is spatial autocorrelation rather than transferable signal.
+
+**SDMetrics.** A second opinion on `thor synth`, next to the mostlyai-qa report:
+
+* the quality report: column shapes and pair trends;
+* the diagnostic report: validity and structure;
+* privacy metrics: DCR baseline and overfitting protection, new-row synthesis, and disclosure
+  of the target country from year, month and aircraft.
+
+The training, holdout and synthetic samples are compared, with coordinates as two numbers.
+
+**Conformance.** The validity and consistency checks of `thor quality` (section 3) run on
+real training rows and on synthetic rows over their common columns. A check that is worse on
+synthetic rows is a defect the generator invents; one that is better is a real defect it
+smooths away.
+
+**Integrity.** The filled-store invariants of `thor fill` are checked again.
+
+**Results on the full file** ([`reports/evaluation.md`](../reports/evaluation.md)).
+
+*Imputation*, 5,000 masked holdout rows per task:
+
+| hidden value | best row by row | MOSTLY AI | best distribution (TVD) |
+| --- | --- | --- | --- |
+| weapon class (with type and weight) | LightGBM: accuracy 0.726, macro-F1 0.499 | accuracy 0.505, macro-F1 0.302, TVD 0.063 | hot deck 0.033 |
+| target type | LightGBM: accuracy 0.489 (TVD 0.169) | accuracy 0.291, TVD 0.070 | **MOSTLY AI** 0.070 |
+| mission function | LightGBM: accuracy 0.735 | accuracy 0.584, macro-F1 0.302, TVD 0.038 | **MOSTLY AI** 0.038 |
+| coordinates | LightGBM: median 108 km, p90 299 km | median 153 km, p90 541 km | – |
+
+The generator is never the most accurate imputer, but it keeps the shares of the values
+best. A discriminative model buys its accuracy by predicting the common classes too often
+(LightGBM's TVD on target type is 0.169). For coordinates every method is far off: the
+median error is 108 km for LightGBM, 153 km for MOSTLY AI and 232 km for the mode, and at
+most 8% of imputed points fall within 25 km of the truth. An imputed coordinate is a
+plausible draw for the region and period, not a location.
+
+*Conformal sets.* At 90% confidence with the LAC score, the time split covers 88.8% of the
+1972–75 rows (mean set size 1.83), against 90.0% on the exchangeable random split. The
+marginal guarantee nearly survives the drift, but it hides two failures:
+
+* **by year:** 85.3% in 1972, the year furthest from the calibration data in volume and
+  weapons, and 95.8% in 1974;
+* **by class:** the two large classes are covered almost always (general-purpose bombs
+  100%, non-ordnance 98.1%), while guided bombs (0.4%), mines (0%), other bombs (0%) and
+  rockets (22.1%) are almost never in the set. APS sets are larger and lift incendiaries
+  from 36.1% to 86.9% and cluster munitions from 61.6% to 77.5%, but do not rescue the
+  rarest classes.
+
+Conformal prediction promises coverage on average over rows, not per class. Per-class
+guarantees would need class-conditional (Mondrian) calibration, with enough calibration rows
+of each class. 1971 has very few guided bombs, and their use grew in 1972.
+
+*Spatial cross-validation.* Holding out whole 1° blocks lowers macro-F1 from 0.353 ± 0.008
+(random folds) to 0.305 ± 0.029, a 14% drop, while accuracy hardly moves (0.535 vs 0.530).
+The rare classes are spatially clustered, so part of their score under random folds is
+memorised geography. The fold-to-fold spread triples.
+
+*SDMetrics.*
+
+* **Quality.** The quality score is 0.867 as reported (column shapes 0.953, pair trends
+  0.780) and 0.925 with shared bins (pair trends 0.897), and the diagnostic score is 1.000.
+  The reported pair trends of aircraft or target type against latitude (0.43–0.45) were an
+  artefact: SDMetrics bins each table on its own, and synthetic coordinates outside the
+  theatre stretch the synthetic bins. With the real bin edges for both tables the same
+  pairs score 0.85–0.88, and a test pins the effect. The worst single column is the weapon
+  type (0.859).
+* **Privacy.** Overfitting protection is 0.994: synthetic rows are no closer to the training
+  rows than to the holdout. New-row synthesis is 1.000. The DCR baseline protection of 0.356
+  says that synthetic rows sit much closer to real rows than random data would, as expected
+  for a distribution this concentrated. Year, month and aircraft reveal the target country
+  about as well from synthetic as from real data (disclosure protection 0.624).
+
+*Conformance.* Three checks are worse on synthetic rows (share higher by more than half a
+percentage point):
+
+* **Weapon glossary.** In the real data every weapon type has exactly one unit weight and
+  one class. In the synthetic rows 1.8% of weights and 2.2% of classes contradict the type.
+  These stray rows touch the large weapon types, so the type-level check counts 86% and 97%
+  of synthetic rows under a type with more than one value.
+* **Country vs coordinates.** 11.6% of synthetic points lie outside the recorded target
+  country (3.0% of real ones).
+
+Out-of-range delivery counts (0.1%) and unclassified weapon types (0.2%) are also a little
+more frequent, but stay under the half-point margin that counts as worse. The generator also
+smooths away the real coordinate-precision defect (0.7% of real
+coordinates are truncated, none of the synthetic ones). These are the defects to expect in
+the `temporal_gap` and `rebalance` rows of the filled store, which are generated whole.
+Imputed copies keep their real weapon type, weight and class unless those were the hidden
+columns.
+
+*Integrity.* All six invariants hold on the full filled store.
+
+## 11. Reproducibility
 
 * One config ([`config/default.yaml`](../config/default.yaml), seed 42) is validated with
   pydantic; unknown keys fail. `config/sample.yaml` and `config/fixture.yaml` are overlays,
@@ -437,7 +573,7 @@ stand-in generator):
   `ml.optuna.timeout_seconds` well above the expected search time to fix the trial count at
   `ml.optuna.n_trials`.
 
-## 11. Deviations from the brief
+## 12. Deviations from the brief
 
 | Brief | What was done | Why |
 | --- | --- | --- |
@@ -451,6 +587,8 @@ stand-in generator):
 | CSV read directly | streaming sanitiser first | 146 malformed lines stop both CSV readers |
 | MOSTLY AI local defaults | server bound to 127.0.0.1 on a free port (Windows) | the default listens on all interfaces on a fixed port |
 | `fill.temporal.max_rows` 100,000 | 200,000 | the flagged deficit on the full file is ~153,000; the cap is a safety limit, not a target |
-| SDMetrics as published | its pin `pandas<3` overridden to `pandas>=3` (`[tool.uv] override-dependencies`) | the rest of the stack is on pandas 3. The SDMetrics quality and diagnostic reports were run under pandas 3.1.2 without errors |
+| SDMetrics as published | its pin `pandas<3` overridden to `pandas>=3` (`[tool.uv] override-dependencies`) | the rest of the stack is on pandas 3. The quality, diagnostic and privacy metrics run under pandas 3.1.2 (tested); `NewRowSynthesis` builds a query string that leaves pandas-3 `str` values unquoted, so text columns are handed to SDMetrics as `object` |
+| SDMetrics privacy metrics on the evaluation samples | 2,000 synthetic rows against 5,000 real and 5,000 holdout rows (`evaluate.sdmetrics.privacy_rows`, `privacy_reference_rows`) | DCR and new-row synthesis compare every synthetic row with every real row; on the 20,000-row samples a single metric ran for about 15 minutes |
+| SDMetrics quality report as published | categorical x numerical pair trends also scored with the real data's bin edges for both tables; both scores reported | the report bins each table on its own, so a few out-of-theatre synthetic coordinates shift every bin (see [10](#10-evaluation)) |
 | Splink trained without labels (EM for m and u) | a fuzzy THOR-FAQ rule: m set in the config, u by an EM step that keeps m and the prior fixed (written in NumPy, then Splink scores) | unsupervised EM learns "same mission", not "duplicate" (see [3](#3-data-quality)); Splink's own EM with fixed m sets u to 0 for a level seen only among duplicates and stops, so the u step adds 0.5 to every level count |
 | country borders bundled | Natural Earth 1:50m downloaded once to `data/external/` (skipped when offline) | public-domain data kept out of the repository |

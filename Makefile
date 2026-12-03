@@ -7,7 +7,7 @@ FORCE  ?=
 THOR    = $(UV) run thor $(if $(CONFIG),--config $(CONFIG),)
 F       = $(if $(FORCE),--force,)
 
-.PHONY: help setup ingest quality describe ml tda map synth fill all sample fixture \
+.PHONY: help setup ingest quality describe ml tda map synth fill evaluate all sample fixture \
         test test-slow lint format notebooks measure clean-fixture
 
 help: ## List targets
@@ -39,6 +39,9 @@ synth: ## Train MOSTLY AI locally, generate, QA, TSTR
 
 fill: ## Imputation / temporal gaps / rebalancing -> data/processed/thor_filled
 	$(THOR) fill $(F)
+
+evaluate: ## Masked imputation, conformal sets, spatial CV, SDMetrics -> reports/evaluation.md
+	$(THOR) evaluate $(F)
 
 all: ## Every stage in order (each skips if up to date)
 	$(THOR) all $(F)

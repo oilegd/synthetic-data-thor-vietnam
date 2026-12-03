@@ -38,3 +38,8 @@ fill:
   rebalance: {max_rows: 100}
 quality:
   boundaries: {enabled: false}   # no download in tests; test_quality.py uses a fake GeoJSON
+evaluate:
+  imputation: {n_rows: 150, train_rows: 800, lgbm_rounds: 20, max_classes: 8, mice_max_iter: 3}
+  conformal: {sample_size: 2000}
+  spatial_cv: {sample_size: 1500, n_splits: 3, rounds: 20, block_deg: 2.0}
+  sdmetrics: {n_rows: 600, privacy_rows: 300, privacy_reference_rows: 600}

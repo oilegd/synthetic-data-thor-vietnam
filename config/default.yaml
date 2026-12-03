@@ -281,3 +281,43 @@ quality:
     max_mismatch_share: 0.02
   contract_partition_sample: null    # rows per partition validated by the pandera contract (null = all)
   contract_batch_rows: 250000        # whole partitions are validated together up to this many rows
+
+evaluate:                            # thor evaluate: how good are the imputations and the models?
+  imputation:                        # masking test on the real holdout (never seen by the generator)
+    enabled: true
+    tasks:                           # column scored; mask = columns hidden together (as in fill)
+      - {column: WEAPONTYPECLASS, mask: [WEAPONTYPECLASS, WEAPONTYPE, WEAPONTYPEWEIGHT]}
+      - {column: LATLON}
+      - {column: TGTTYPE}
+      - {column: MFUNC_DESC}
+    n_rows: 5000                     # masked holdout rows per task
+    train_rows: 50000                # training rows the baselines learn from
+    methods: [mode, hot_deck, lightgbm, mice, mostly_ai]
+    hot_deck_strata: [[year, month, AIRCRAFT_ROOT], [year, month]]   # finest first
+    lgbm_rounds: 200
+    max_classes: 30
+    mice_max_iter: 10
+    mice_max_levels: 20
+    within_km: 25
+  conformal:                         # MAPIE prediction sets for the thor ml model
+    enabled: true
+    sample_size: 200000
+    confidence_levels: [0.8, 0.9, 0.95]
+    scores: [lac, aps]
+  spatial_cv:                        # random K-fold vs 1-degree spatial blocks held out together
+    enabled: true
+    block_deg: 1.0
+    n_splits: 5
+    sample_size: 100000
+    rounds: 300
+  sdmetrics:                         # second opinion next to mostlyai-qa
+    enabled: true
+    n_rows: 20000
+    privacy: true
+    privacy_rows: 2000               # synthetic rows checked (cost ~ rows x reference rows)
+    privacy_reference_rows: 5000     # real/holdout rows they are compared with
+    known_columns: [year, month, AIRCRAFT_ROOT]
+    sensitive_columns: [TGTCOUNTRY]
+  conformance: true                  # validity/consistency checks on synthetic rows vs real
+  integrity: true                    # filled-store invariants
+

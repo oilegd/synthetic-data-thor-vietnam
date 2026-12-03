@@ -1,0 +1,11 @@
+Column 1,Column 2,Metric,Score,Score (shared bins),Real Correlation,Synthetic Correlation,Real Association,Meets Threshold?
+AIRCRAFT_ROOT,MFUNC_DESC,ContingencySimilarity,0.8302,0.8302,,,0.3742,true
+AIRCRAFT_ROOT,LAT,ContingencySimilarity,0.4302,0.8494,,,0.3162,true
+TGTCOUNTRY,AIRCRAFT_ROOT,ContingencySimilarity,0.8521,0.8521,,,0.4665,true
+MILSERVICE,WEAPONTYPE,ContingencySimilarity,0.8656,0.8656,,,0.4142,true
+campaign_phase,AIRCRAFT_ROOT,ContingencySimilarity,0.8670,0.8670,,,0.3099,true
+TGTCOUNTRY,MFUNC_DESC,ContingencySimilarity,0.8830,0.8830,,,0.5363,true
+TGTTYPE,LAT,ContingencySimilarity,0.4505,0.8831,,,0.3086,true
+WEAPONTYPECLASS,MFUNC_DESC,ContingencySimilarity,0.8839,0.8839,,,0.3056,true
+WEAPONTYPE,PERIODOFDAY,ContingencySimilarity,0.8911,0.8911,,,0.3385,true
+AIRCRAFT_ROOT,MILSERVICE,ContingencySimilarity,0.8937,0.8937,,,0.6878,true
