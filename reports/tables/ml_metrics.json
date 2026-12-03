@@ -1,0 +1,78 @@
+{
+  "target": "WEAPONTYPECLASS",
+  "classes": [
+    "CLUSTER",
+    "GP_BOMB",
+    "GUIDED_BOMB",
+    "GUN",
+    "INCENDIARY",
+    "MINE",
+    "MISSILE",
+    "NON_ORDNANCE",
+    "OTHER_BOMB",
+    "ROCKET"
+  ],
+  "features": [
+    "year",
+    "month",
+    "dayofweek",
+    "TGTLATDD_DDD_WGS84",
+    "TGTLONDDD_DDD_WGS84",
+    "campaign_phase",
+    "TGTCOUNTRY",
+    "TGTTYPE",
+    "AIRCRAFT_ROOT",
+    "MILSERVICE",
+    "PERIODOFDAY"
+  ],
+  "sample_rows": 499997,
+  "split_sizes": {
+    "train": 420682,
+    "valid": 27194,
+    "test": 52121
+  },
+  "best_params": {
+    "objective": "multiclass",
+    "num_class": 10,
+    "metric": "multi_logloss",
+    "seed": 42,
+    "deterministic": true,
+    "learning_rate": 0.05301284699158527,
+    "num_leaves": 104,
+    "min_child_samples": 182,
+    "bagging_fraction": 0.9478259168922937,
+    "bagging_freq": 1,
+    "feature_fraction": 0.9296199218212887,
+    "reg_lambda": 1.0,
+    "max_cat_to_onehot": 8,
+    "cat_smooth": 6.21343748547409,
+    "verbose": -1,
+    "lambda_l2": 0.0017467380778976576
+  },
+  "fit_seconds": 43.1,
+  "optuna_trials": 29,
+  "time_split_valid": {
+    "n": 27194,
+    "macro_f1": 0.33738064020393493,
+    "balanced_accuracy": 0.3312396448931686,
+    "accuracy": 0.7011473119070383,
+    "best_iteration": 45,
+    "classes_absent_from_eval": []
+  },
+  "time_split_test": {
+    "n": 52121,
+    "macro_f1": 0.2666663686131372,
+    "balanced_accuracy": 0.27786454666953175,
+    "accuracy": 0.7621496133995894,
+    "best_iteration": 45,
+    "classes_absent_from_eval": []
+  },
+  "random_split_test": {
+    "n": 100000,
+    "macro_f1": 0.4099783251583965,
+    "balanced_accuracy": 0.3850472549860159,
+    "accuracy": 0.58561,
+    "best_iteration": 202,
+    "classes_absent_from_eval": []
+  }
+}

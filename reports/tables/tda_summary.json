@@ -1,0 +1,41 @@
+{
+  "backends": {
+    "persistence": "giotto-ph",
+    "features": "giotto-tda"
+  },
+  "months": 121,
+  "months_with_diagrams": 95,
+  "mapper": {
+    "nodes": 567,
+    "edges": 2740,
+    "components": 3,
+    "sample": 20000
+  },
+  "regression": {
+    "n_months": 95,
+    "n_splits": 5,
+    "counts_only": {
+      "mae_log": 0.6009858889522988,
+      "mae_log_per_fold": [
+        0.6379645525501084,
+        0.8811775415061629,
+        0.32920746120783495,
+        0.2507285463991554,
+        0.9058513430982327
+      ]
+    },
+    "counts_plus_tda": {
+      "mae_log": 0.6033667817611363,
+      "mae_log_per_fold": [
+        0.7314041924278398,
+        0.6178139318427771,
+        0.4262802389801462,
+        0.33914686088155094,
+        0.9021886846733677
+      ]
+    },
+    "naive_last_month": {
+      "mae_log": 0.4547607979032075
+    }
+  }
+}

@@ -41,6 +41,8 @@ dependencies = [
     "contextily>=1.6",
     # synthetic data (local mode only, CPU)
     "mostlyai[local]>=4.8",
+    # listed only to pin the CPU build on Linux (see [tool.uv.sources]); mostlyai needs it
+    "torch>=2.4",
 ]
 
 [project.scripts]
@@ -50,10 +52,21 @@ thor = "thor_synth.cli:app"
 dev = [
     "ruff>=0.6",
     "pytest>=8.0",
+    "psutil>=5.9",
     "nbformat>=5.10",
     "nbclient>=0.10",
     "ipykernel>=6.29",
 ]
+
+[tool.uv.sources]
+# CPU-only target: on Linux, PyPI's default torch wheel pulls ~3 GB of CUDA libraries that are
+# never used here. Windows and macOS wheels on PyPI are CPU builds already.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -65,7 +78,7 @@ packages = ["src/thor_synth"]
 [tool.uv]
 # giotto-tda 0.6.2 hard-pins scikit-learn==1.3.2, which has no NumPy-2 compatible
 # wheels and conflicts with mostlyai/shap. We override the pin and verify the parts of
-# giotto-tda we use at runtime (see docs/methodology.md, "Dependency notes").
+# giotto-tda we use in tests (see docs/methodology.md, "Deviations from the brief").
 override-dependencies = ["scikit-learn>=1.5,<1.6"]
 
 [tool.ruff]

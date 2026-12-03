@@ -1,0 +1,112 @@
+{
+  "modes": [
+    "impute",
+    "temporal_gap",
+    "rebalance"
+  ],
+  "impute": [
+    {
+      "target": "missing_weapon_class",
+      "where": "WEAPONTYPECLASS IS NULL AND NUMWEAPONSDELIVERED > 0",
+      "columns": [
+        "WEAPONTYPECLASS",
+        "WEAPONTYPE",
+        "WEAPONTYPEWEIGHT"
+      ],
+      "matching_records": 496022,
+      "selected": 49999,
+      "imputed_copies": 49999,
+      "non_null_after_pct": {
+        "WEAPONTYPECLASS": 100.0,
+        "WEAPONTYPE": 100.0,
+        "WEAPONTYPEWEIGHT": 100.0
+      }
+    },
+    {
+      "target": "invalid_coords",
+      "where": "NOT is_valid_coord AND TGTCOUNTRY IS NOT NULL",
+      "columns": [
+        "LATLON"
+      ],
+      "matching_records": 950866,
+      "selected": 50003,
+      "imputed_copies": 50003,
+      "non_null_after_pct": {
+        "TGTLATDD_DDD_WGS84": 100.0,
+        "TGTLONDDD_DDD_WGS84": 100.0
+      },
+      "valid_coord_after_pct": 99.91
+    }
+  ],
+  "temporal_gap": {
+    "scale": 1.0,
+    "planned": 152776,
+    "generated": 152776
+  },
+  "rebalance": {
+    "column": "WEAPONTYPECLASS",
+    "share_in_months_without_real_records": 0.00015,
+    "min_share": 0.02,
+    "scale": 0.16237717587445383,
+    "classes": [
+      {
+        "WEAPONTYPECLASS": "GUIDED_BOMB",
+        "real_records": 1101,
+        "deficit": 44231.340000000004,
+        "n": 7182
+      },
+      {
+        "WEAPONTYPECLASS": "OTHER_BOMB",
+        "real_records": 3561,
+        "deficit": 41771.340000000004,
+        "n": 6783
+      },
+      {
+        "WEAPONTYPECLASS": "MINE",
+        "real_records": 8165,
+        "deficit": 37167.340000000004,
+        "n": 6035
+      }
+    ],
+    "skipped": []
+  },
+  "store": {
+    "partitions": 124
+  },
+  "invariants": {
+    "checks": {
+      "original_rows_preserved": true,
+      "one_copy_per_imputed_record": true,
+      "augmented_adds_up": true,
+      "total_adds_up": true,
+      "record_ids_unique": true,
+      "synthetic_rows_fully_flagged": true
+    },
+    "rows": {
+      "original": 4670420,
+      "real_in_filled": 4670420,
+      "augmented": 4823196,
+      "total": 4943189,
+      "synthetic_impute": 99993,
+      "synthetic_rebalance": 20000,
+      "synthetic_temporal_gap": 152776
+    }
+  },
+  "rebalance_effect": {
+    "real": {
+      "macro_f1": 0.357343561171958,
+      "balanced_accuracy": 0.33914061201009693
+    },
+    "real+rebalance": {
+      "macro_f1": 0.34557360889190486,
+      "balanced_accuracy": 0.3408785031257682
+    }
+  },
+  "figures": {
+    "monthly": "reports/figures/fill_monthly_real_vs_augmented.png",
+    "gaps": "reports/figures/fill_gaps.png",
+    "imputed_classes": "reports/figures/fill_imputed_classes.png",
+    "imputed_coords": "reports/figures/density_imputed_coords.png",
+    "gap_month": "reports/figures/density_gap_fill.png"
+  }
+}

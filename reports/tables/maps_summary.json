@@ -1,0 +1,16 @@
+{
+  "maps": {
+    "all": "reports/maps/targets_all_years.html",
+    "rolling_thunder": "reports/maps/targets_rolling_thunder.html",
+    "post_halt": "reports/maps/targets_post_halt.html",
+    "freedom_train_linebacker_i": "reports/maps/targets_freedom_train_linebacker_i.html",
+    "late_1972_pause": "reports/maps/targets_late_1972_pause.html",
+    "linebacker_ii": "reports/maps/targets_linebacker_ii.html",
+    "wind_down": "reports/maps/targets_wind_down.html"
+  },
+  "geoparquet": {
+    "points": 3540143,
+    "size_mb": 43.6
+  },
+  "lonboard_points": 1499999
+}

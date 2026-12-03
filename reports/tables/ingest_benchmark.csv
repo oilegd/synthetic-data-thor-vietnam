@@ -1,0 +1,3 @@
+engine,rows,seconds,files,size_mb
+polars,300000,0.7250,66,17.9600
+duckdb,300000,5.5380,116,23.4200

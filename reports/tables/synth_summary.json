@@ -1,0 +1,127 @@
+{
+  "generator_id": "e269a0ae-67c0-45e4-badc-189ec35afa06",
+  "model": "MOSTLY_AI/Small",
+  "train_rows": 159998,
+  "holdout_rows": 39999,
+  "synthetic_rows": 159998,
+  "columns": [
+    {
+      "name": "year",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "month",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "day",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "campaign_phase",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "TGTCOUNTRY",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "TGTTYPE",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "AIRCRAFT_ROOT",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "MILSERVICE",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "WEAPONTYPECLASS",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "WEAPONTYPE",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "PERIODOFDAY",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "MFUNC_DESC",
+      "model_encoding_type": "TABULAR_CATEGORICAL"
+    },
+    {
+      "name": "NUMWEAPONSDELIVERED",
+      "model_encoding_type": "TABULAR_NUMERIC_AUTO"
+    },
+    {
+      "name": "WEAPONTYPEWEIGHT",
+      "model_encoding_type": "TABULAR_NUMERIC_AUTO"
+    },
+    {
+      "name": "LATLON",
+      "model_encoding_type": "TABULAR_LAT_LONG"
+    }
+  ],
+  "training_seconds": 1269.7,
+  "generation_seconds": 56.0,
+  "max_training_time_minutes": 20.0,
+  "phase_consistency": 0.9673120914011425,
+  "share_in_months_without_real_records": 0.0004000050000625008,
+  "valid_coord_share_real": 0.756409455118189,
+  "valid_coord_share_synthetic": 0.7905848823110289,
+  "qa": {
+    "accuracy": {
+      "overall": 0.9275599,
+      "univariate": 0.9634206,
+      "bivariate": 0.930334,
+      "trivariate": 0.888925,
+      "coherence": null,
+      "overall_max": 0.9867559,
+      "univariate_max": 0.9960081,
+      "bivariate_max": 0.9892355,
+      "trivariate_max": 0.9750242,
+      "coherence_max": null
+    },
+    "similarity": {
+      "cosine_similarity_training_synthetic": 0.9935102,
+      "cosine_similarity_training_holdout": 0.9993879,
+      "discriminator_auc_training_synthetic": 0.666,
+      "discriminator_auc_training_holdout": 0.509
+    },
+    "distances": {
+      "ims_training": 0.001,
+      "ims_holdout": 0.0,
+      "ims_trn_hol": 0.002,
+      "dcr_training": 0.109,
+      "dcr_holdout": 0.11,
+      "dcr_trn_hol": 0.094,
+      "dcr_share": 0.515,
+      "nndr_training": 0.024407078697,
+      "nndr_holdout": 0.025411530467,
+      "nndr_trn_hol": 1.25167e-07
+    },
+    "report": "reports/synthetic_qa.html"
+  },
+  "tstr": {
+    "TRTR": {
+      "macro_f1": 0.3622483125085517,
+      "balanced_accuracy": 0.342484753007566,
+      "accuracy": 0.5807855789419778
+    },
+    "TSTR": {
+      "macro_f1": 0.22868748018933763,
+      "balanced_accuracy": 0.23620607082322503,
+      "accuracy": 0.522865775592769
+    }
+  },
+  "macro_f1_ratio": 0.6313003326521747,
+  "figures": {
+    "marginals": "reports/figures/synth_marginals.png",
+    "tstr": "reports/figures/synth_tstr.png",
+    "density": "reports/figures/density_real_vs_synthetic.png"
+  }
+}

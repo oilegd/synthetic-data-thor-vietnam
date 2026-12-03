@@ -18,3 +18,8 @@ dist/
 # MOSTLY AI local mode artefacts
 .mostlyai/
 mostlyai_local/
+# large generated artefacts (rebuild with `thor map` / `thor synth` / `thor describe --view`)
+reports/maps/targets_*.html
+reports/synthetic_qa.html
+reports/figures/density_phase_*.png
+reports/views/

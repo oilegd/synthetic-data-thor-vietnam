@@ -1,0 +1,71 @@
+# thor-vietnam-synth: convenience targets. Every target maps to a `thor` CLI command.
+#   make all                      full pipeline on data/raw/THOR_Vietnam_7_31_2013.csv
+#   make all CONFIG=config/sample.yaml FORCE=1
+UV     ?= uv
+CONFIG ?=
+FORCE  ?=
+THOR    = $(UV) run thor $(if $(CONFIG),--config $(CONFIG),)
+F       = $(if $(FORCE),--force,)
+
+.PHONY: help setup ingest describe ml tda map synth fill all sample fixture \
+        test test-slow lint format notebooks measure clean-fixture
+
+help: ## List targets
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
+
+setup: ## Create .venv exactly from uv.lock
+	$(UV) sync --frozen
+
+ingest: ## Sanitise, type, clean and Hive-partition the raw CSV
+	$(THOR) ingest $(F)
+
+describe: ## Descriptive tables, figures and reports/descriptive.md
+	$(THOR) describe $(F)
+
+ml: ## LightGBM study (time split, Optuna, SHAP)
+	$(THOR) ml $(F)
+
+tda: ## Monthly persistent homology + Mapper
+	$(THOR) tda $(F)
+
+map: ## lonboard HTML, GeoParquet, datashader density images
+	$(THOR) map $(F)
+
+synth: ## Train MOSTLY AI locally, generate, QA, TSTR
+	$(THOR) synth $(F)
+
+fill: ## Imputation / temporal gaps / rebalancing -> data/processed/thor_filled
+	$(THOR) fill $(F)
+
+all: ## Every stage in order (each skips if up to date)
+	$(THOR) all $(F)
+
+sample: ## 1% line sample of the raw CSV, then the whole pipeline on it
+	$(UV) run thor make-sample
+	$(UV) run thor --config config/sample.yaml all $(F)
+
+fixture: ## Whole pipeline on the 2,000-row fake fixture (minutes)
+	$(UV) run thor --config config/fixture.yaml all $(F)
+
+test: ## Fast tests (no MOSTLY AI training)
+	$(UV) run pytest
+
+test-slow: ## Only the slow tests (tiny MOSTLY AI local training run)
+	$(UV) run pytest -m slow
+
+lint: ## ruff lint + format check
+	$(UV) run ruff check .
+	$(UV) run ruff format --check .
+
+format: ## ruff format + autofix
+	$(UV) run ruff format .
+	$(UV) run ruff check --fix .
+
+notebooks: ## Execute the notebooks in place (needs the stage outputs)
+	$(UV) run python scripts/run_notebooks.py
+
+measure: ## Time + peak memory of one stage, e.g. make measure STAGE=tda
+	$(UV) run python scripts/measure.py $(if $(CONFIG),--config $(CONFIG),) $(STAGE) --force
+
+clean-fixture: ## Remove fixture outputs
+	rm -rf data/fixture reports/fixture
