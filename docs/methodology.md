@@ -777,8 +777,24 @@ stage summaries, so that no number in them is typed by hand:
   validated with `mlcroissant`. The copy in `data/processed/` resolves its relative paths,
   and the test suite reads records back through it.
 
-The column list comes from the Parquet schema. The licence of the derived data is marked as
-US-government public domain, following the source; check this before publishing.
+The column list comes from the Parquet schema.
+
+**Licence.** The derived data (cleaning, derived columns, quality flags, synthetic rows and
+documentation) are released under CC BY 4.0 (`card.license`). The THOR records are a US
+Government work (17 U.S.C. § 105) and stay in the public domain in the United States; the
+licence adds no restriction to them, and the documents say so. The code is MIT-licensed.
+
+**Release.** `thor release` publishes only the filled store: no PRIO-GRID, H3, map or
+boundary data. It repacks the 124 monthly files into one Parquet file per year (11 files,
+286 MB) with `year` and `month` stored as columns, so the Hugging Face viewer, `datasets` and
+`pl.scan_parquet("hf://...")` read them without Hive partitioning. It writes the dataset card
+(`README.md`), the datasheet and the Croissant file for that layout, then checks the folder
+before anything is uploaded: the row counts of every subset (original, `impute`,
+`temporal_gap`, `rebalance`) must match the store, `year` and `month` must agree with the
+mission date on every row, no document may contain a local path, and the card's licence must
+be the configured one. `--push` creates the repository private, unless `--public` is given;
+an existing repository keeps its visibility, and an upload into a public one needs
+`--public`.
 
 ## 14. Reproducibility
 

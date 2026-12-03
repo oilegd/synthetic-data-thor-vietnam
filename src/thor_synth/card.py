@@ -5,8 +5,8 @@ them is typed by hand):
 
 * ``docs/datasheet.md``: a *Datasheet for Datasets* (Gebru et al., 2021): motivation,
   composition, collection, preprocessing, uses, distribution, maintenance.
-* ``docs/dataset_card.md``: a Hugging Face dataset card (YAML header + README). To publish
-  the data, copy it as ``README.md`` next to the Parquet files.
+* ``docs/dataset_card.md``: a Hugging Face dataset card (YAML header + README). ``thor
+  release`` writes the same documents for the published layout (one file per year).
 * ``croissant.json``: MLCommons Croissant 1.0 metadata with the Responsible-AI fields, built
   and validated with ``mlcroissant``. It is written next to the store it describes
   (``data/processed/croissant.json``, so its relative paths resolve and the records can be
@@ -21,6 +21,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,10 @@ from thor_synth.ingest import DERIVED_COLUMNS
 from thor_synth.io import ID_COL, mark_stage, stage_done
 
 STAGE = "card"
-PUBLIC_DOMAIN_MARK = "https://creativecommons.org/publicdomain/mark/1.0/"
+LICENSES = {  # SPDX id -> (name, URL)
+    "cc-by-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+    "cc0-1.0": ("CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+}
 SOURCE = "USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil"
 NOT_FOR = (
     "unexploded-ordnance (UXO) clearance, demining, or any real-world targeting or safety decision"
@@ -68,6 +72,55 @@ COLUMN_DOCS = {
     "TIMEONTARGET": "time on target (HHMM)",
     "WEAPONTYPECLASS": "weapon class derived from WEAPONTYPE (config/weapon_classes.yaml)",
 }
+# in the released files year and month are stored columns, not Hive partition keys
+STORED_KEY_DOCS = {"year": "year of MSNDATE", "month": "month of MSNDATE (1-12)"}
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where the Parquet files sit relative to the documents, and how to read them."""
+
+    pattern: str  # glob relative to the documents
+    hive: bool  # year/month only in the paths (local store) or stored as columns (release)
+    files: str  # FileSet description
+    load: str  # what `pl.scan_parquet` gets in the loading example
+    homepage: str | None = None  # where this copy is published
+    repo_id: str | None = None  # Hugging Face dataset id of a published copy
+
+
+def local_layout(cfg: Settings) -> Layout:
+    store = store_dir(cfg).name
+    return Layout(
+        pattern=f"{store}/**/*.parquet",
+        hive=True,
+        files=f"Hive-partitioned Parquet files under {store}/ (year=YYYY/month=MM), zstd",
+        load=f"{store}/**/*.parquet",
+        homepage=cfg.card.homepage,
+    )
+
+
+def release_layout(repo_id: str) -> Layout:
+    return Layout(
+        pattern="data/*.parquet",
+        hive=False,
+        files="One Parquet file per year under data/ (zstd), with year and month columns",
+        load=f"hf://datasets/{repo_id}/data/*.parquet",
+        homepage=f"https://huggingface.co/datasets/{repo_id}",
+        repo_id=repo_id,
+    )
+
+
+def licence_lines(cfg: Settings) -> list[str]:
+    """What the licence covers, and what it does not (the public-domain source records)."""
+    name, url = LICENSES[cfg.card.license]
+    return [
+        f"- **Licence.** [{name}]({url}) for this dataset: the cleaning, derived columns, quality "
+        "flags, synthetic rows and documentation.",
+        "- **Source records.** THOR is a US Government work (17 U.S.C. § 105), in the public domain "
+        "in the United States; the licence adds no restriction to the original records.",
+        f"- **Credit.** {SOURCE}; and this dataset ({versions(cfg)}).",
+        "- **Code.** The `thor-vietnam-synth` pipeline that builds it is MIT-licensed.",
+    ]
 
 
 # --------------------------------------------------------------------------- facts
@@ -84,6 +137,8 @@ def file_schema(cfg: Settings) -> dict[str, pl.DataType]:
 
 
 def describe_column(name: str) -> str:
+    if name in STORED_KEY_DOCS:  # only present in a schema when the files store them
+        return STORED_KEY_DOCS[name]
     if name in FLAG_DOCS:
         return FLAG_DOCS[name]
     if name in DERIVED_COLUMNS:
@@ -176,12 +231,14 @@ def _dtype(t: pl.DataType) -> Any:
     return mlc.DataType.TEXT
 
 
-def croissant(cfg: Settings, schema: dict[str, pl.DataType], f: dict[str, Any]) -> dict:
+def croissant(
+    cfg: Settings, schema: dict[str, pl.DataType], f: dict[str, Any], layout: Layout | None = None
+) -> dict:
     import mlcroissant as mlc
 
     c = cfg.card
+    layout = layout or local_layout(cfg)
     fs = "parquet-files"
-    store = store_dir(cfg).name
     fields = [
         mlc.Field(
             id=f"records/{name}",
@@ -203,8 +260,8 @@ def croissant(cfg: Settings, schema: dict[str, pl.DataType], f: dict[str, Any]) 
             f"Not for {NOT_FOR}."
         ),
         cite_as=f"{SOURCE}; THOR_Vietnam_7_31_2013 export. {versions(cfg)}.",
-        license=[PUBLIC_DOMAIN_MARK],
-        url=c.homepage or "https://www.data.mil/",
+        license=[LICENSES[c.license][1]],
+        url=layout.homepage or "https://www.data.mil/",
         version=c.version,
         date_published=dt.datetime.combine(dt.date.today(), dt.time()),
         keywords=[
@@ -223,7 +280,7 @@ def croissant(cfg: Settings, schema: dict[str, pl.DataType], f: dict[str, Any]) 
         data_preprocessing_protocol=[
             "Malformed CSV lines repaired by a streaming sanitiser; types inferred from the data.",
             "Target coordinates checked against a South-East Asia bounding box (is_valid_coord).",
-            "Records partitioned by year and month; campaign phase and weapon class derived.",
+            "Records stored by year and month; campaign phase and weapon class derived.",
         ],
         data_imputation_protocol=(
             "Gaps are never filled in place. Imputed values go into synthetic copies "
@@ -257,16 +314,17 @@ def croissant(cfg: Settings, schema: dict[str, pl.DataType], f: dict[str, Any]) 
             mlc.FileSet(
                 id=fs,
                 name=fs,
-                description=f"Hive-partitioned Parquet files under {store}/ (year=YYYY/month=MM), zstd",
+                description=layout.files,
                 encoding_formats=["application/x-parquet"],
-                includes=[f"{store}/**/*.parquet"],
+                includes=[layout.pattern],
             )
         ],
         record_sets=[
             mlc.RecordSet(
                 id="records",
                 name="records",
-                description="One row per THOR record (and per synthetic row); year and month are partition keys.",
+                description="One row per THOR record (and per synthetic row)"
+                + ("; year and month are partition keys." if layout.hive else "."),
                 fields=fields,
             )
         ],
@@ -298,7 +356,10 @@ def _imputation_lines(cfg: Settings) -> list[str]:
     return out
 
 
-def datasheet(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType]) -> str:
+def datasheet(
+    cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType], layout: Layout | None = None
+) -> str:
+    layout = layout or local_layout(cfg)
     ing, q, fill = f["ingest"], f["quality"], f["fill"]
     san = ing.get("sanitizer", {})
     counts = q.get("counts", {})
@@ -328,7 +389,9 @@ def datasheet(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType]) 
         f"- **Synthetic rows.** {synth_rows:,} ({modes}), all with `is_synthetic = true`. Use "
         "`thor_synth.io.view(lf, 'real' | 'augmented' | 'synthetic')` to select a consistent subset; "
         "`augmented` never counts a record twice.",
-        f"- **Fields.** {len(schema)} stored columns plus the partition keys `year` and `month` (table below).",
+        f"- **Fields.** {len(schema)} stored columns"
+        + (" plus the partition keys `year` and `month`" if layout.hive else "")
+        + " (table below).",
         f"- **Missing values.** {100 - ing.get('pct_valid_coords', float('nan')):.1f}% of the original records "
         "have no usable target coordinates (`is_valid_coord = false`); many other columns are sparse "
         "(`reports/data_quality.md`, completeness).",
@@ -387,11 +450,11 @@ def datasheet(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType]) 
         "",
         "## Distribution",
         "",
-        "- This repository does not redistribute the data: the raw CSV is downloaded from data.mil and "
-        "every output is rebuilt locally (`make all`).",
-        "- The source is a US Government work (17 U.S.C. § 105), public domain in the United States; the "
-        "Croissant file labels it with the Public Domain Mark. Anyone publishing the derived files should "
-        "confirm the licence for their jurisdiction. The code is MIT-licensed.",
+        f"- Published at {layout.homepage}."
+        if layout.homepage
+        else "- Not published: every output "
+        "is rebuilt locally from the raw CSV of data.mil (`make all`).",
+        *licence_lines(cfg),
         "",
         "## Maintenance",
         "",
@@ -407,23 +470,28 @@ def datasheet(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType]) 
         "| column | type | description |",
         "|---|---|---|",
         *field_rows(schema),
-        "| `year`, `month` | partition keys | Hive partition keys, from MSNDATE |",
+        *(
+            ["| `year`, `month` | partition keys | Hive partition keys, from MSNDATE |"]
+            if layout.hive
+            else []
+        ),
         "",
     ]
     return "\n".join(lines)
 
 
-def dataset_card(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType]) -> str:
+def dataset_card(
+    cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType], layout: Layout | None = None
+) -> str:
     c = cfg.card
+    layout = layout or local_layout(cfg)
     n = f["rows"]
     size = "1M<n<10M" if 1_000_000 <= n < 10_000_000 else "100K<n<1M" if n >= 100_000 else "n<100K"
-    store = store_dir(cfg).name
     synth_rows = sum(f["synthetic"].values())
     yaml = [
         "---",
         f"pretty_name: {json.dumps(c.title)}",
-        "license: other",
-        "license_name: us-government-public-domain",
+        f"license: {c.license}",
         "language:",
         "- en",
         "size_categories:",
@@ -438,7 +506,7 @@ def dataset_card(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType
         "configs:",
         "- config_name: default",
         "  data_files:",
-        f'  - split: train\n    path: "{store}/**/*.parquet"',
+        f'  - split: train\n    path: "{layout.pattern}"',
         "---",
     ]
     body = [
@@ -457,10 +525,21 @@ def dataset_card(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType
         "```python",
         "import polars as pl",
         "",
-        f'lf = pl.scan_parquet("{store}/**/*.parquet", hive_partitioning=True)',
+        f'lf = pl.scan_parquet("{layout.load}"'
+        + (", hive_partitioning=True)" if layout.hive else ")"),
         'real = lf.filter(~pl.col("is_synthetic"))  # original records only',
+        "# best estimate: originals without an imputed copy, imputed copies, gap records",
+        "augmented = lf.filter(",
+        '    (~pl.col("is_synthetic") & ~pl.col("has_imputed_version"))',
+        '    | pl.col("fill_mode").is_in(["impute", "temporal_gap"])',
+        ")",
         "```",
         "",
+        *(
+            [f'With the `datasets` library: `load_dataset("{layout.repo_id}")`.', ""]
+            if layout.repo_id
+            else []
+        ),
         "## Rows",
         "",
         "| subset | rows |",
@@ -476,9 +555,10 @@ def dataset_card(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType
         "",
         "## Quality",
         "",
-        "See `datasheet.md`, `reports/data_quality.md` (duplicates, coverage, validity, consistency) and "
-        "`reports/evaluation.md` (imputation accuracy, conformal coverage, SDMetrics). In short: synthetic "
-        "values are plausible draws, not recovered truth.",
+        "`datasheet.md` sums up the data-quality audit and the imputation benchmark; the pipeline's "
+        "`reports/data_quality.md` (duplicates, coverage, validity, consistency) and `reports/evaluation.md` "
+        "(imputation accuracy, conformal coverage, SDMetrics) have the details. In short: synthetic values "
+        "are plausible draws, not recovered truth.",
         "",
         "## Columns",
         "",
@@ -490,11 +570,7 @@ def dataset_card(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType
         "",
         "## Licence and citation",
         "",
-        "The source is a US Government work (17 U.S.C. § 105), public domain in the United States. "
-        "Credit: USAF Theater History of Operations Reports (THOR), data.mil. Confirm the licence of the "
-        "derived files for your jurisdiction before publishing them.",
-        "",
-        f"{versions(cfg)}.",
+        *licence_lines(cfg),
         "",
     ]
     return "\n".join(yaml + body)

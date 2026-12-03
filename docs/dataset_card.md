@@ -1,7 +1,6 @@
 ---
 pretty_name: "THOR Vietnam: cleaned, quality-checked records with flagged gap filling"
-license: other
-license_name: us-government-public-domain
+license: cc-by-4.0
 language:
 - en
 size_categories:
@@ -32,6 +31,11 @@ import polars as pl
 
 lf = pl.scan_parquet("thor_filled/**/*.parquet", hive_partitioning=True)
 real = lf.filter(~pl.col("is_synthetic"))  # original records only
+# best estimate: originals without an imputed copy, imputed copies, gap records
+augmented = lf.filter(
+    (~pl.col("is_synthetic") & ~pl.col("has_imputed_version"))
+    | pl.col("fill_mode").is_in(["impute", "temporal_gap"])
+)
 ```
 
 ## Rows
@@ -48,7 +52,7 @@ real = lf.filter(~pl.col("is_synthetic"))  # original records only
 
 ## Quality
 
-See `datasheet.md`, `reports/data_quality.md` (duplicates, coverage, validity, consistency) and `reports/evaluation.md` (imputation accuracy, conformal coverage, SDMetrics). In short: synthetic values are plausible draws, not recovered truth.
+`datasheet.md` sums up the data-quality audit and the imputation benchmark; the pipeline's `reports/data_quality.md` (duplicates, coverage, validity, consistency) and `reports/evaluation.md` (imputation accuracy, conformal coverage, SDMetrics) have the details. In short: synthetic values are plausible draws, not recovered truth.
 
 ## Columns
 
@@ -153,6 +157,7 @@ THOR source columns keep the names and values of the `THOR_Vietnam_7_31_2013` ex
 
 ## Licence and citation
 
-The source is a US Government work (17 U.S.C. § 105), public domain in the United States. Credit: USAF Theater History of Operations Reports (THOR), data.mil. Confirm the licence of the derived files for your jurisdiction before publishing them.
-
-Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0.
+- **Licence.** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for this dataset: the cleaning, derived columns, quality flags, synthetic rows and documentation.
+- **Source records.** THOR is a US Government work (17 U.S.C. § 105), in the public domain in the United States; the licence adds no restriction to the original records.
+- **Credit.** USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; and this dataset (Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0).
+- **Code.** The `thor-vietnam-synth` pipeline that builds it is MIT-licensed.

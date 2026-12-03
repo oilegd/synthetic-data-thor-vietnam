@@ -229,6 +229,34 @@ def card(force: Force = False) -> None:
     stage.run(_cfg(), force)
 
 
+@app.command()
+def release(
+    force: Force = False,
+    push: Annotated[
+        bool, typer.Option("--push", help="Upload the checked release to the Hugging Face Hub.")
+    ] = False,
+    public: Annotated[
+        bool,
+        typer.Option(
+            "--public",
+            help="Create a new repository public, or allow uploading to an existing public one.",
+        ),
+    ] = False,
+    repo_id: Annotated[
+        str | None,
+        typer.Option("--repo-id", help="Dataset id 'owner/name' (default: release.repo_id)."),
+    ] = None,
+) -> None:
+    """Filled store as a Hugging Face dataset: yearly Parquet files, card, datasheet, Croissant."""
+    from thor_synth import release as stage
+
+    try:
+        stage.run(_cfg(), force, push_to_hub=push, public=public, repo_id=repo_id)
+    except RuntimeError as e:
+        logger.error(str(e))
+        raise typer.Exit(2) from e
+
+
 @app.command("all")
 def all_(force: Force = False) -> None:
     """Run every stage in order (each one skips if its outputs are up to date)."""

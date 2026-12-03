@@ -61,7 +61,7 @@
     "synthetic data",
     "geospatial"
   ],
-  "license": "https://creativecommons.org/publicdomain/mark/1.0/",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
   "rai:dataBiases": [
     "Coverage differs by service, source system and period; some months are under-recorded.",
     "Target locations are as recorded, not as struck."
@@ -76,7 +76,7 @@
   "rai:dataPreprocessingProtocol": [
     "Malformed CSV lines repaired by a streaming sanitiser; types inferred from the data.",
     "Target coordinates checked against a South-East Asia bounding box (is_valid_coord).",
-    "Records partitioned by year and month; campaign phase and weapon class derived."
+    "Records stored by year and month; campaign phase and weapon class derived."
   ],
   "rai:dataSocialImpact": "The records describe bombing that killed and displaced people and left ordnance that still kills. The data are for understanding that history.",
   "rai:dataUseCases": [

@@ -7,7 +7,7 @@ FORCE  ?=
 THOR    = $(UV) run thor $(if $(CONFIG),--config $(CONFIG),)
 F       = $(if $(FORCE),--force,)
 
-.PHONY: help setup ingest quality describe ml tda panel map synth missions fill evaluate site card all sample fixture \
+.PHONY: help setup ingest quality describe ml tda panel map synth missions fill evaluate site card release all sample fixture \
         test test-slow lint format notebooks measure clean-fixture
 
 help: ## List targets
@@ -54,6 +54,9 @@ site: ## Static web map (PMTiles + MapLibre) -> reports/site/ (SERVE=1: view it 
 
 card: ## Datasheet, dataset card and Croissant metadata -> docs/
 	$(THOR) card $(F)
+
+release: ## Filled store as a Hugging Face dataset (PUSH=1: upload, private unless the repo exists)
+	$(THOR) release $(F) $(if $(PUSH),--push)
 
 all: ## Every stage in order (each skips if up to date)
 	$(THOR) all $(F)

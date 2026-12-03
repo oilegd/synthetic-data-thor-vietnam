@@ -1,7 +1,7 @@
 # thor-vietnam-synth
 
 A reproducible, laptop-sized pipeline for the US Air Force **THOR** Vietnam War bombing records
-(1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in eleven stages:
+(1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in twelve stages:
 
 1. partitioned analytics that never load the full CSV into pandas;
 2. a detailed **data-quality audit** (80 checks: contracts, duplicates, coverage per source
@@ -18,7 +18,9 @@ A reproducible, laptop-sized pipeline for the US Air Force **THOR** Vietnam War 
    against the topology, and a next-month forecast benchmark;
 10. a **two-table MOSTLY AI generator** that keeps missions and their records together;
 11. a **static web map** (one PMTiles file, no tile server) and machine-readable **data
-    documentation**: a datasheet, a Hugging Face dataset card and Croissant metadata.
+    documentation**: a datasheet, a Hugging Face dataset card and Croissant metadata;
+12. a **release** of the filled store as a Hugging Face dataset (CC BY 4.0), checked against
+    the store before upload.
 
 > **Read this first.** Synthetic and imputed records are statistical artefacts, not historical
 > facts. Nothing in this repository may be used for unexploded-ordnance (UXO) survey or clearance,
@@ -81,6 +83,7 @@ flowchart LR
     flags -.-> site["thor site<br/>H3 vector tiles,<br/>PMTiles + MapLibre"]
     store --> site
     filled --> card["thor card<br/>datasheet, dataset card,<br/>Croissant"]
+    filled --> release["thor release<br/>yearly Parquet + card,<br/>Hugging Face Hub"]
 ```
 
 Every stage writes tables (`reports/tables/`), figures (`reports/figures/`) and a short markdown
@@ -127,6 +130,7 @@ uv run thor fill --mode temporal_gap    # only one fill mode
 uv run thor describe --view augmented   # rebuild the descriptive report on real + filled rows
 uv run thor evaluate --only imputation  # one part of the evaluation (see `thor evaluate --help`)
 uv run thor site --serve                # build the web map and open it on http://127.0.0.1:8765
+uv run thor release --push              # publish the filled store on the Hugging Face Hub (private first)
 
 # smaller profiles
 uv run thor make-sample                             # 1% random line sample -> data/raw/thor_sample_1pct.csv
@@ -159,6 +163,7 @@ full file, on a laptop with 12 logical CPUs, 16 GB RAM and no GPU:
 | `thor evaluate` | 4 masking tasks x 5 imputers, MAPIE, spatial CV (5+5 folds), SDMetrics, conformance | 13 min 38 s ¹ | 1.6 GB |
 | `thor site` | H3 counts at 4 resolutions, 223 vector tiles in one PMTiles file, MapLibre page | 1 min 20 s | 0.7 GB |
 | `thor card` | datasheet, dataset card and Croissant metadata (validated) from the filled store | 1 min 8 s | 0.3 GB |
+| `thor release` | 11 yearly Parquet files (286 MB), card, datasheet and Croissant for them, checks (without upload) | 2 min 21 s | 3.6 GB |
 | **total** | | **~1 h 50 min** | |
 
 ¹ Sum of the stage's part timings. The measured run was paused by standby during spatial
@@ -321,6 +326,8 @@ pydantic, so typos fail loudly. Overlays: [`config/sample.yaml`](config/sample.y
 | `missions.key` | date, mission id, aircraft | what one mission is; `missions.n_missions` (30,000) and `max_training_time` (15 min per table) |
 | `site.zoom_resolutions` | zoom 3 → res 3 ... zoom 8 → res 6 | which H3 resolution the web map draws at each zoom |
 | `card.homepage` / `version` | null / 1.0.0 | where the documented data are published, and their version |
+| `card.license` | `cc-by-4.0` | licence of the derived data (the THOR records stay public domain) |
+| `release.repo_id` / `private` | null / true | Hugging Face dataset id (null: your user + `card.name`); new repos are private |
 
 Campaign phases ([`config/phases.yaml`](config/phases.yaml), with sources), the weapon-class
 rules ([`config/weapon_classes.yaml`](config/weapon_classes.yaml)) and the published figures the
@@ -351,6 +358,7 @@ and whether it was verified) are plain YAML.
 | web map | **pmtiles** + **mapbox-vector-tile** | vector tiles in one file that any static host can serve with range requests |
 | | MapLibre GL JS + PMTiles JS | the page's renderer, loaded from unpkg (no API key) |
 | data documentation | **mlcroissant** | builds and validates Croissant metadata with the Responsible-AI fields |
+| release | **huggingface_hub** | creates the dataset repository and uploads the checked files |
 | CLI / config / logs | Typer, OmegaConf + pydantic, loguru + rich | small, typed, readable |
 
 Where a library's current API forced a workaround (giotto-tda vs scikit-learn and plotly,
@@ -363,7 +371,7 @@ are in [`docs/methodology.md`](docs/methodology.md#15-deviations-from-the-brief)
 config/            default.yaml, sample.yaml, fixture.yaml, phases.yaml, weapon_classes.yaml,
                    references.yaml
 src/thor_synth/    cli, config, io, ingest, quality, describe, ml, tda, panel, maps, synth,
-                   missions, fill, evaluate, webmap, card, plotting
+                   missions, fill, evaluate, webmap, card, release, plotting
 notebooks/         01_eda, 02_tda, 03_synthetic (thin: everything is imported from src)
 tests/             2,000-row fake fixture (+ generator script) and pytest suites
 docs/              schema.md (generated at ingest), methodology.md, datasheet.md,
@@ -408,7 +416,10 @@ The tests cover:
   these fast);
 * the **web map and data documentation**: tile maths against the slippy-map formula, a
   hexagon on every tile it touches, byte ranges from the local server, valid YAML in the
-  dataset card, and Croissant records read back through `mlcroissant`.
+  dataset card, and Croissant records read back through `mlcroissant`;
+* the **release**: the yearly files hold exactly the filled store, the checks catch a dropped
+  row, a wrong month, a local path and a wrong licence, and the upload (against a fake Hub)
+  creates a private repository and never uploads into a public one without `--public`.
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and the fast
 tests on every push and pull request.
@@ -446,6 +457,11 @@ tests on every push and pull request.
 
 * **Data:** THOR (Theater History of Operations Reports), US Air Force, released by data.mil
   (Defense Digital Service). Please credit "USAF / data.mil THOR" when using it.
+* **Citing:** [`CITATION.cff`](CITATION.cff) (GitHub's *Cite this repository*); please also
+  credit the THOR source.
+* **Released data:** CC BY 4.0 for this project's contributions (cleaning, derived columns,
+  flags, synthetic rows, documentation). The THOR records themselves are a US Government work
+  (17 U.S.C. § 105) and stay in the public domain in the United States.
 * **Code:** MIT ([`LICENSE`](LICENSE)). Note that the TDA stage depends on **giotto-ph** and
   **giotto-tda**, which are **AGPLv3**: if you distribute or serve software that includes
   them, AGPL obligations apply to that combined work.

@@ -48,8 +48,11 @@ Following *Datasheets for Datasets* (Gebru et al., Communications of the ACM 64(
 
 ## Distribution
 
-- This repository does not redistribute the data: the raw CSV is downloaded from data.mil and every output is rebuilt locally (`make all`).
-- The source is a US Government work (17 U.S.C. § 105), public domain in the United States; the Croissant file labels it with the Public Domain Mark. Anyone publishing the derived files should confirm the licence for their jurisdiction. The code is MIT-licensed.
+- Not published: every output is rebuilt locally from the raw CSV of data.mil (`make all`).
+- **Licence.** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for this dataset: the cleaning, derived columns, quality flags, synthetic rows and documentation.
+- **Source records.** THOR is a US Government work (17 U.S.C. § 105), in the public domain in the United States; the licence adds no restriction to the original records.
+- **Credit.** USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; and this dataset (Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0).
+- **Code.** The `thor-vietnam-synth` pipeline that builds it is MIT-licensed.
 
 ## Maintenance
 

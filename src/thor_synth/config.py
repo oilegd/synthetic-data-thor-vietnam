@@ -659,6 +659,24 @@ class CardCfg(_Strict):
     version: str = "1.0.0"
     homepage: str | None = None  # where the data will be published (null: not published)
     store: Literal["filled", "processed"] = "filled"  # which store the Croissant file describes
+    # licence of the derived data (cleaning, flags, synthetic rows, documentation); the THOR
+    # records themselves stay US public domain. The code is MIT either way.
+    license: Literal["cc-by-4.0", "cc0-1.0"] = "cc-by-4.0"
+
+
+class ReleaseCfg(_Strict):
+    """Publishing the filled store on the Hugging Face Hub (`thor release`)."""
+
+    repo_id: str | None = None  # "<user or org>/<name>"; null: <logged-in user>/<card.name>
+    private: bool = True  # used when the repo is created; an existing repo keeps its visibility
+    row_group_size: int = Field(100_000, ge=1_000)
+
+    @field_validator("repo_id")
+    @classmethod
+    def _repo_id(cls, v: str | None) -> str | None:
+        if v is not None and (v.count("/") != 1 or not all(v.split("/"))):
+            raise ValueError(f"release.repo_id must look like 'owner/name', got {v!r}")
+        return v
 
 
 class Settings(_Strict):
@@ -678,6 +696,7 @@ class Settings(_Strict):
     site: SiteCfg = Field(default_factory=SiteCfg)
     missions: MissionsCfg = Field(default_factory=MissionsCfg)
     card: CardCfg = Field(default_factory=CardCfg)
+    release: ReleaseCfg = Field(default_factory=ReleaseCfg)
 
     # populated by load_config, not part of the YAML
     _phases: PhaseTable | None = None

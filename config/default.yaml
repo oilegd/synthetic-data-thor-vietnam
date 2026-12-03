@@ -371,3 +371,9 @@ card:                                # thor card: datasheet, dataset card, Crois
   version: "1.0.0"
   homepage: null                     # where the data will be published (null: not published)
   store: filled                      # filled | processed
+  license: cc-by-4.0                 # cc-by-4.0 | cc0-1.0: the derived data (the THOR records stay public domain)
+
+release:                             # thor release: the filled store on the Hugging Face Hub
+  repo_id: null                      # "owner/name"; null: <logged-in user>/<card.name>
+  private: true                      # used when the repo is created; an existing repo keeps its visibility
+  row_group_size: 100000             # Parquet row groups in the released files
