@@ -30,8 +30,8 @@ Status: **pass** rule holds · **warn** rule violated (warning severity) · **fa
 * **WARN** `validity.time_format.TIMEOFFTARGET`: TIMEOFFTARGET is a valid HHMM clock time. Observed 0.233% invalid (10,402 not HHMM, 454 impossible); 437 '2400' (expected <= 0.1%).  Examples: #464938 (TIMEOFFTARGET=2950); #473309 (TIMEOFFTARGET=8150); #475312 (TIMEOFFTARGET=1570); #475362 (TIMEOFFTARGET=1890); #476719 (TIMEOFFTARGET=3500).
 * **WARN** `validity.time_format.TIMEONTARGET`: TIMEONTARGET is a valid HHMM clock time. Observed 0.232% invalid (10,401 not HHMM, 377 impossible); 357 '2400' (expected <= 0.1%).  Examples: #464338 (TIMEONTARGET=7820); #473309 (TIMEONTARGET=7451); #481434 (TIMEONTARGET=0764); #488620 (TIMEONTARGET=2435); #495502 (TIMEONTARGET=2405).
 * **WARN** `validity.range.NUMWEAPONSDELIVERED`: NUMWEAPONSDELIVERED within the plausible range. Observed 2,430 outside (max 9,999) (expected [0, 5,000]).  Examples: #3091798 (NUMWEAPONSDELIVERED=6934, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52); #3091799 (NUMWEAPONSDELIVERED=8340, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52); #3091800 (NUMWEAPONSDELIVERED=9000, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52); #3091801 (NUMWEAPONSDELIVERED=7390, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52); #3091802 (NUMWEAPONSDELIVERED=9000, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52).
-* **WARN** `uniqueness.rule.thor_faq`: Duplicates under the thor_faq rule. Observed 941 extra copies (0.721% of 130,473 applicable records; 3% of all) (expected <= 0.1%). 930 groups, 0 spanning several source systems. Rule: THOR FAQ: same aircraft, callsign, weapon, time over target, date and coordinates Examples: #4130838 = copy of #4118858, #4134091 = copy of #3255208, #3754845 = copy of #151874, #4164620 = copy of #3717159, #4376825 = copy of #3250904.
-* **WARN** `uniqueness.rule.data_dictionary`: Duplicates under the data_dictionary rule. Observed 354 extra copies (0.271% of 130,473 applicable records; 3% of all) (expected <= 0.1%). 354 groups, 0 spanning several source systems. Rule: THOR draft data dictionary (2016): date, take-off base, aircraft, unit, mission number, callsign, weapon load, target Examples: #4198113 = copy of #4004732, #3752025 = copy of #97237, #4458595 = copy of #272262, #4308230 = copy of #4095521, #4158946 = copy of #4121885.
+* **WARN** `uniqueness.rule.thor_faq`: Duplicates under the thor_faq rule. Observed 941 extra copies (0.721% of 130,473 applicable records; 3% of all) (expected <= 0.1%). 930 groups, 0 spanning several source systems. Rule: THOR FAQ: same aircraft, callsign, weapon, time over target, date and coordinates Examples: #4548073 = copy of #78, #3424869 = copy of #146, #310134 = copy of #454, #3342706 = copy of #1045, #336259 = copy of #1117.
+* **WARN** `uniqueness.rule.data_dictionary`: Duplicates under the data_dictionary rule. Observed 354 extra copies (0.271% of 130,473 applicable records; 3% of all) (expected <= 0.1%). 354 groups, 0 spanning several source systems. Rule: THOR draft data dictionary (2016): date, take-off base, aircraft, unit, mission number, callsign, weapon load, target Examples: #3424869 = copy of #146, #336259 = copy of #1117, #4209922 = copy of #1847, #74019 = copy of #3218, #245179 = copy of #6240.
 * **WARN** `validity.range.NUMOFACFT`: NUMOFACFT within the plausible range. Observed 173 outside (max 967) (expected [0, 100]).  Examples: #3091798 (NUMOFACFT=150, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52); #3091799 (NUMOFACFT=176, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52); #3091800 (NUMOFACFT=327, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52); #3091801 (NUMOFACFT=327, WEAPONTYPE=750 GP, AIRCRAFT_ROOT=B52); #562916 (NUMOFACFT=220, WEAPONTYPE=None, AIRCRAFT_ROOT=RF101).
 * **WARN** `validity.placeholder.NUMWEAPONSDELIVERED`: NUMWEAPONSDELIVERED free of placeholder values [9999.0, 99999.0]. Observed 109 rows (expected 0). these values almost certainly stand for 'unknown' and inflate sums Examples: #202540 (NUMWEAPONSDELIVERED=9999, WEAPONTYPE=M129EA1 LEAFLETS(1K)); #4025229 (NUMWEAPONSDELIVERED=9999, WEAPONTYPE=M129EA1 LEAFLETS(1K)); #4037797 (NUMWEAPONSDELIVERED=9999, WEAPONTYPE=M129EA1 LEAFLETS(1K)); #24516 (NUMWEAPONSDELIVERED=9999, WEAPONTYPE=M129EA1 LEAFLETS(1K)); #3493016 (NUMWEAPONSDELIVERED=9999, WEAPONTYPE=M129EA1 LEAFLETS(1K)).
 * **WARN** `validity.domain.TGTCOUNTRY`: Target country is one of the theatre countries. Observed 75 rows in 2 other values (expected SOUTH VIETNAM, NORTH VIETNAM, LAOS, CAMBODIA, THAILAND). WESTPAC WATERS: 74; PHILLIPINES: 1
@@ -131,10 +131,10 @@ Status: **pass** rule holds · **warn** rule violated (warning severity) · **fa
 
 | SOURCERECORD | records | first_record | last_record | active_periods | active_months | median_rows | gap_months |
 |---|---|---|---|---|---|---|---|
-| SEADAB | 1,868,292 | 1970-01 | 1975-06 | 1970-01..1975-03 | 63 | 31,368 | 0 |
+| CACTA6570 | 427,248 | 1965-10 | 1970-12 | 1965-10..1965-12, 1970-01..1970-12 | 15 | 24,465 | 0 |
 | CACTA6669 | 2,291,386 | 1966-01 | 1969-12 | 1966-01..1969-12 | 48 | 46,504 | 1 |
 | SACCOACT | 83,494 | 1965-06 | 1973-10 | 1966-10..1973-08 | 83 | 953 | 0 |
-| CACTA6570 | 427,248 | 1965-10 | 1970-12 | 1965-10..1965-12, 1970-01..1970-12 | 15 | 24,465 | 0 |
+| SEADAB | 1,868,292 | 1970-01 | 1975-06 | 1970-01..1975-03 | 63 | 31,368 | 0 |
 
 ### Source-month gaps
 
@@ -159,8 +159,8 @@ Status: **pass** rule holds · **warn** rule violated (warning severity) · **fa
 | differs_or_missing | pairs | mean_probability |
 |---|---|---|
 | distance over 5 km apart | 238 | 0.710 |
-| distance 0.1-1 km apart | 220 | 0.999 |
 | NUMWEAPONSDELIVERED differs + distance 1-5 km apart | 220 | 0.894 |
+| distance 0.1-1 km apart | 220 | 0.999 |
 | distance 1-5 km apart | 217 | 0.986 |
 | NUMWEAPONSDELIVERED differs + distance 0.1-1 km apart | 216 | 0.989 |
 | NUMWEAPONSDELIVERED differs + TGTTYPE differs + distance 0.1-1 km apart | 28 | 0.836 |
@@ -169,8 +169,8 @@ Status: **pass** rule holds · **warn** rule violated (warning severity) · **fa
 | TGTTYPE differs + distance 0.1-1 km apart | 13 | 0.977 |
 | TGTTYPE missing + distance 1-5 km apart | 12 | 0.963 |
 | TGTTYPE missing + distance 0.1-1 km apart | 11 | 0.996 |
-| NUMWEAPONSDELIVERED differs + TGTTYPE missing + distance 0.1-1 km apart | 5 | 0.971 |
 | MISSIONID differs + distance 0.1-1 km apart | 5 | 0.673 |
+| NUMWEAPONSDELIVERED differs + TGTTYPE missing + distance 0.1-1 km apart | 5 | 0.971 |
 | MISSIONID differs | 4 | 0.821 |
 | NUMWEAPONSDELIVERED differs | 2 | 0.995 |
 
@@ -236,6 +236,7 @@ Status: **pass** rule holds · **warn** rule violated (warning severity) · **fa
 ## How to use the flags
 
 ```python
+import polars as pl
 from thor_synth.config import load_config
 from thor_synth.io import scan_thor, with_duplicate_flags
 

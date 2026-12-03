@@ -402,7 +402,7 @@ def validate_contract(
         m["examples"] += [str(x) for x in r["examples"] if str(x) not in m["examples"]]
     return pl.DataFrame(
         [{**m, "examples": ", ".join(m["examples"][:3])} for m in merged.values()]
-    ).sort("failures", descending=True)
+    ).sort(["failures", "column", "check"], descending=[True, False, False])
 
 
 def contract_batches(cfg: Settings) -> Iterable[pl.DataFrame]:
@@ -521,7 +521,7 @@ def check_completeness(ctx: Ctx) -> list[Check]:
         by_src = _c(
             ctx.lf.group_by(src)
             .agg([pl.len().alias("rows")] + [pl.col(c).is_null().mean().alias(c) for c in keys])
-            .sort("rows", descending=True)
+            .sort(["rows", src], descending=[True, False])
         )
         ctx.tables["dq_null_share_by_source"] = by_src
         # columns filled by one source only (a source-specific field, not a random gap)
@@ -831,7 +831,7 @@ def check_validity(ctx: Ctx) -> list[Check]:
             )
             .group_by("TGTCOUNTRY")
             .len()
-            .sort("len", descending=True)
+            .sort(["len", "TGTCOUNTRY"], descending=[True, False])
         )
         n_other = int(other["len"].sum()) if other.height else 0
         out.append(
@@ -879,7 +879,11 @@ def check_validity(ctx: Ctx) -> list[Check]:
         ).row(0, named=True)
         share = r["bad"] / r["n"] if r["n"] else 0.0
         top = _c(
-            ctx.lf.filter(expr).group_by("WEAPONTYPE").len().sort("len", descending=True).head(8)
+            ctx.lf.filter(expr)
+            .group_by("WEAPONTYPE")
+            .len()
+            .sort(["len", "WEAPONTYPE"], descending=[True, False])
+            .head(8)
         )
         out.append(
             Check(
@@ -1400,10 +1404,11 @@ def check_country_vs_coords(ctx: Ctx) -> list[Check]:
             pl.col("located_in")
             .filter(pl.col("outcome") == "other_country")
             .mode()
+            .sort()
             .first()
             .alias("main_other_country"),
         )
-        .sort("rows", descending=True)
+        .sort(["rows", "TGTCOUNTRY"], descending=[True, False])
     )
     ctx.tables["dq_country_vs_coords"] = table
     n_other = int((res["outcome"] == "other_country").sum())
@@ -1556,7 +1561,7 @@ def check_uniqueness(ctx: Ctx) -> list[Check]:
                 "source": rule.source,
             }
         )
-        ex = dups.filter(pl.col("rank") == 2).head(ctx.q.examples)
+        ex = dups.filter(pl.col("rank") == 2).sort("group_id", ID_COL).head(ctx.q.examples)
         out.append(
             Check(
                 cid,
@@ -1929,7 +1934,7 @@ def check_near_duplicates(ctx: Ctx) -> list[Check]:
         pl.col("caught_by_exact_rule").fill_null(False)
     )
     pairs = scored.filter(pl.col("match_probability") >= sp.threshold).sort(
-        "match_probability", descending=True
+        ["match_probability", id_l, id_r], descending=[True, False, False]
     )
     cross = 0
     if pairs.height and src:
@@ -1962,7 +1967,7 @@ def check_near_duplicates(ctx: Ctx) -> list[Check]:
             pl.len().alias("pairs"),
             pl.col("match_probability").mean().alias("mean_probability"),
         )
-        .sort("pairs", descending=True)
+        .sort(["pairs", "differs_or_missing"], descending=[True, False])
     )
     records = pl.concat([pairs[id_l], pairs[id_r]]).n_unique() if pairs.height else 0
     exact_p = {
@@ -2166,7 +2171,8 @@ def check_source_coverage(ctx: Ctx) -> list[Check]:
     if not src or ctx.missing(src, "year", "month"):
         return [skipped("coverage.source_gaps", dim, title, "no source column")]
     counts = _c(ctx.lf.group_by(src, "year", "month").len().rename({"len": "rows"}))
-    ctx.tables["dq_source_monthly"] = counts.sort(src, "year", "month")
+    counts = counts.sort(src, "year", "month", nulls_last=True)  # stable report order
+    ctx.tables["dq_source_monthly"] = counts
     rows, gaps = [], []
     for (s,), g in counts.group_by(src, maintain_order=True):
         if s is None:
@@ -2272,7 +2278,7 @@ def check_heaping(ctx: Ctx) -> list[Check]:
             .group_by(col)
             .len()
             .with_columns((pl.col("len") / pl.col("len").sum()).alias("share"))
-            .sort("len", descending=True)
+            .sort(["len", col], descending=[True, False])
             .head(12)
         )
         heaped = top.filter(pl.col("share") > q.time_heaping_max_share)
@@ -2287,7 +2293,7 @@ def check_heaping(ctx: Ctx) -> list[Check]:
                     [(pl.col(col) == v).mean().alias(v) for v in heaped[col].to_list()]
                     + [pl.len().alias("rows")]
                 )
-            ).sort("rows", descending=True)
+            ).sort(["rows", src], descending=[True, False])
             ctx.tables[f"dq_time_heaping_by_source_{col}"] = by_src
             details = "by source: " + "; ".join(
                 f"{r[src]} " + ", ".join(f"{v} {pct(r[v], 0)}" for v in heaped[col].to_list())
@@ -2416,12 +2422,12 @@ def check_glossaries(ctx: Ctx) -> list[Check]:
         aggs = [pl.len().alias("rows")]
         for c in ("WEAPONTYPEWEIGHT", "WEAPONTYPECLASS", ctx.q.weapon_code_column):
             if c and c in ctx.names:
-                aggs.append(pl.col(c).drop_nulls().mode().first().alias(c))
+                aggs.append(pl.col(c).drop_nulls().mode().sort().first().alias(c))  # ties: smallest
         ctx.tables["dq_weapon_glossary_derived"] = _c(
             ctx.lf.filter(pl.col("WEAPONTYPE").is_not_null())
             .group_by("WEAPONTYPE")
             .agg(aggs)
-            .sort("rows", descending=True)
+            .sort(["rows", "WEAPONTYPE"], descending=[True, False])
         )
     for kind, path, col, keys in (
         ("weapons", p.weapons_glossary, "WEAPONTYPE", ("WEAPON",)),
@@ -2530,9 +2536,12 @@ def check_drift(ctx: Ctx) -> list[Check]:
         if col not in ctx.names:
             out.append(skipped(cid, "drift", title, f"column {col} not in data"))
             continue
-        top = _c(ctx.lf.group_by(col).len().sort("len", descending=True).head(q.drift_top_k))[
-            col
-        ].to_list()
+        top = _c(
+            ctx.lf.group_by(col)
+            .len()
+            .sort(["len", col], descending=[True, False])
+            .head(q.drift_top_k)
+        )[col].to_list()
         cat = (
             pl.when(pl.col(col).is_in([t for t in top if t is not None]))
             .then(pl.col(col))
@@ -2574,7 +2583,10 @@ def check_drift(ctx: Ctx) -> list[Check]:
 # =========================================================================== figures
 def fig_source_coverage(counts: pl.DataFrame, src: str, gaps: pl.DataFrame, ctx: Ctx) -> Path:
     order = (
-        counts.group_by(src).agg(pl.col("rows").sum()).sort("rows", descending=True)[src].to_list()
+        counts.group_by(src)
+        .agg(pl.col("rows").sum())
+        .sort(["rows", src], descending=[True, False])[src]
+        .to_list()
     )
     order = [s for s in order if s is not None]
     colors = plotting.category_colors(order)
@@ -2902,11 +2914,13 @@ def write_report(cfg: Settings, suite: Suite) -> Path:
         "## How to use the flags",
         "",
         "```python",
+        "import polars as pl",
         "from thor_synth.config import load_config",
         "from thor_synth.io import scan_thor, with_duplicate_flags",
+        "",
         "cfg = load_config()",
-        "lf = with_duplicate_flags(scan_thor(cfg), cfg)      # adds dup_<rule> booleans",
-        "lf.filter(~pl.col('dup_relaxed_no_callsign'))      # drop later copies under one rule",
+        "lf = with_duplicate_flags(scan_thor(cfg), cfg)  # adds dup_<rule> booleans",
+        'lf.filter(~pl.col("dup_relaxed_no_callsign"))  # drop later copies under one rule',
         "```",
         "",
         "## Limitations",
