@@ -98,8 +98,8 @@ tda:
   sampling: fps                      # fps (farthest point / maxmin) | random
   dedup_grid_m: 500                  # snap to this grid and drop duplicates before sampling
   min_points: 50                     # months with fewer distinct points are skipped
-  max_edge_length_km: 200            # Vietoris-Rips threshold
-  significance_km: 10                # H1 bars with lifetime >= this count as significant
+  max_edge_length_km: 100            # Vietoris-Rips threshold (bars alive at the threshold are capped)
+  significance_km: 25                # must exceed the FPS covering radius (~6 km at 3,000 points)
   n_threads: -1
   mapper:
     sample_size: 20000
@@ -118,6 +118,8 @@ maps:
   raster_width: 1400
   raster_height: 1400
   basemap: contextily                # contextily | none (falls back to none when offline)
+  tile_provider: Esri.WorldGrayCanvas   # keyless contextily provider (CartoDB raster tiles now need an API key)
+  web_basemap_style: https://tiles.openfreemap.org/styles/positron   # MapLibre style for the lonboard HTML
   extent: {lat_min: 8.0, lat_max: 23.5, lon_min: 100.0, lon_max: 110.5}
 
 synth:

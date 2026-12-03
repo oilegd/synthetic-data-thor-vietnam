@@ -199,6 +199,8 @@ class MapsCfg(_Strict):
     raster_width: int = 1400
     raster_height: int = 1400
     basemap: Literal["contextily", "none"] = "contextily"
+    tile_provider: str = "Esri.WorldGrayCanvas"
+    web_basemap_style: str = "https://tiles.openfreemap.org/styles/positron"
     extent: BBox
 
 
