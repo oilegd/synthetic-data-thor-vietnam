@@ -1,0 +1,47 @@
+# External reference figures for `thor quality` (accuracy checks).
+#
+# These are published numbers and reported facts that the THOR record can be compared with.
+# They come from other people's research; `verified` says whether this project could read
+# the primary source itself (false = taken from a secondary account, treat with care).
+# Nothing here is used to change the data: the checks only report agreement or disagreement.
+
+tonnage:
+  # Published bomb tonnage per target country, compared with the tonnage proxy of
+  # `thor describe` (NUMWEAPONSDELIVERED x WEAPONTYPEWEIGHT / 2000 for ordnance classes).
+  # The proxy is a lower bound for the recorded rows, so ratios below 1 are expected.
+  - country: CAMBODIA
+    value: 500000
+    unit: tons
+    period: "1965-1973"
+    claim: >-
+      About 500,000 tons. Owen and Kiernan's 2006 estimate of ~2.7 million tons was revised
+      after they found that a zero had been added to each figure in the database.
+    source: "Kiernan & Owen (2015), 'Making More Enemies than We Kill?', The Asia-Pacific Journal"
+    url: https://apjjf.org/?p=15332
+    verified: false
+  - country: LAOS
+    value: 2000000
+    unit: tons
+    period: "1964-1973"
+    claim: >-
+      The conventional figure of about two million tons; earlier upward revisions were
+      withdrawn. The Laos tally "has only ever been an estimate".
+    source: "Kiernan & Owen, The Asia-Pacific Journal (discussion of Holly High's revision)"
+    url: https://apjjf.org/wp-content/uploads/2023/11/article-1111.pdf
+    verified: false
+
+reported_gaps:
+  # Coverage problems reported for the THOR Vietnam file. The check tests whether the
+  # gap detector of `thor ingest` and the source-system coverage analysis find them.
+  - start: "1965-06"
+    end: "1965-09"
+    claim: "No (or almost no) records before about October 1965."
+    source: "Third-party analyses of the THOR Vietnam file (Medium; generalstaff.org THOR notes)"
+    url: https://medium.com/@hoangha.20021992/vietnam-bombing-history-with-data-part-1-4418438dba60
+    verified: false
+  - start: "1967-11"
+    end: "1967-11"
+    claim: "November 1967 is missing, reportedly because of water damage to the tape archive."
+    source: "generalstaff.org THOR notes (secondary); see also NBER conference paper on Laos (tape archives reportedly damaged, up to several months missing)"
+    url: https://generalstaff.org/THOR/THOR.htm
+    verified: false

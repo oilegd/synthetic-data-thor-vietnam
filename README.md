@@ -1,14 +1,16 @@
 # thor-vietnam-synth
 
 A reproducible, laptop-sized pipeline for the US Air Force **THOR** Vietnam War bombing records
-(1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in six stages:
+(1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in seven stages:
 
 1. partitioned analytics that never load the full CSV into pandas;
-2. a LightGBM study with an honest time-based split;
-3. topological data analysis of where targets were;
-4. interactive and static maps;
-5. a **MOSTLY AI** generator trained **locally** (no API key);
-6. flagged, auditable filling of missing values and under-recorded months.
+2. a detailed **data-quality audit** (80 checks: contracts, duplicates, coverage per source
+   system, coordinates vs country borders, published totals), tested by fault injection;
+3. a LightGBM study with an honest time-based split;
+4. topological data analysis of where targets were;
+5. interactive and static maps;
+6. a **MOSTLY AI** generator trained **locally** (no API key);
+7. flagged, auditable filling of missing values and under-recorded months.
 
 > **Read this first.** Synthetic and imputed records are statistical artefacts, not historical
 > facts. Nothing in this repository may be used for unexploded-ordnance (UXO) survey or clearance,
@@ -50,6 +52,8 @@ This project asks three questions on a 16 GB, CPU-only laptop:
 flowchart LR
     raw["data/raw/*.csv<br/>2.6 GB, 85 columns"] --> ingest
     ingest["thor ingest<br/>sanitise, infer schema,<br/>clean, phases, gaps"] --> store[("data/processed/thor/<br/>Hive year=/month=<br/>zstd Parquet")]
+    store --> quality["thor quality<br/>80 checks, duplicate flags,<br/>data_quality.md"]
+    quality -. duplicate flags .-> flags[("data/processed/quality/<br/>duplicates.parquet")]
     store --> describe["thor describe<br/>lazy aggregates,<br/>tonnage proxy"]
     store --> ml["thor ml<br/>LightGBM, time split,<br/>Optuna, SHAP"]
     store --> tda["thor tda<br/>Vietoris-Rips per month,<br/>Mapper"]
@@ -99,7 +103,8 @@ parsed in several formats. Check `docs/schema.md` after `thor ingest`.
 
 ```bash
 uv run thor all                         # every stage, in order (~50 min on the full file)
-uv run thor ingest                      # ...or stage by stage: ingest describe ml tda map synth fill
+uv run thor ingest                      # ...or stage by stage: ingest quality describe ml tda map synth fill
+uv run thor quality --fail-on error     # data-quality audit; exit code 1 if a contract is broken
 uv run thor fill --mode temporal_gap    # only one fill mode
 uv run thor describe --view augmented   # rebuild the descriptive report on real + filled rows
 
@@ -221,9 +226,13 @@ pydantic, so typos fail loudly. Overlays: [`config/sample.yaml`](config/sample.y
 | `synth.max_training_time` | 20 (min) | laptop cap for MOSTLY AI training |
 | `fill.impute.targets` | weapon class, coordinates | SQL filter + columns to impute |
 | `fill.temporal.max_rows` | 200,000 | safety cap on generated gap records |
+| `quality.*` | see the YAML | every data-quality threshold, the duplicate rules, Splink and boundary settings |
+| `quality.fail_on` | `never` | `error` or `warn` makes `thor quality` exit with code 1 |
 
-Campaign phases ([`config/phases.yaml`](config/phases.yaml), with sources) and the weapon-class
-rules ([`config/weapon_classes.yaml`](config/weapon_classes.yaml)) are plain YAML.
+Campaign phases ([`config/phases.yaml`](config/phases.yaml), with sources), the weapon-class
+rules ([`config/weapon_classes.yaml`](config/weapon_classes.yaml)) and the published figures the
+data are compared with ([`config/references.yaml`](config/references.yaml), each with its source
+and whether it was verified) are plain YAML.
 
 ## Library choices
 
@@ -237,18 +246,22 @@ rules ([`config/weapon_classes.yaml`](config/weapon_classes.yaml)) are plain YAM
 | maps | **lonboard** | millions of points in a static HTML file (deck.gl, GPU in the browser) |
 | | **datashader** + contextily | exact log-density rasters, built partition by partition |
 | | GeoParquet 1.1 (GeoArrow) | portable vector export for GIS tools |
+| data quality | **pandera** (Polars backend) | declarative contract built from the inferred schema, validated batch by batch |
+| | **Splink** (DuckDB) | Fellegi–Sunter scoring of near-duplicates within one flight and weapon |
+| | Natural Earth 1:50m + shapely | public-domain borders, rasterised once for a fast point-in-country test |
 | synthetic data | **MOSTLY AI SDK, local mode** | TabularARGN on CPU, conditional seeding and imputation, QA report; no API key, no upload |
 | CLI / config / logs | Typer, OmegaConf + pydantic, loguru + rich | small, typed, readable |
 
 Where a library's current API forced a workaround (giotto-tda vs scikit-learn and plotly,
 lonboard and contextily changes, the MOSTLY AI local server binding), the change and the reason
-are in [`docs/methodology.md`](docs/methodology.md#10-deviations-from-the-brief).
+are in [`docs/methodology.md`](docs/methodology.md#11-deviations-from-the-brief).
 
 ## Repository layout
 
 ```text
-config/            default.yaml, sample.yaml, fixture.yaml, phases.yaml, weapon_classes.yaml
-src/thor_synth/    cli, config, io, ingest, describe, ml, tda, maps, synth, fill, plotting
+config/            default.yaml, sample.yaml, fixture.yaml, phases.yaml, weapon_classes.yaml,
+                   references.yaml
+src/thor_synth/    cli, config, io, ingest, quality, describe, ml, tda, maps, synth, fill, plotting
 notebooks/         01_eda, 02_tda, 03_synthetic (thin: everything is imported from src)
 tests/             2,000-row fake fixture (+ generator script) and pytest suites
 docs/              schema.md (generated at ingest), methodology.md
@@ -274,7 +287,12 @@ The tests cover:
 * the tonnage proxy, ML feature encoding, TDA, maps, and the model-frame round trip;
 * the filled-store **invariants**: originals unchanged value for value, counts add up across
   views, imputed copies change only their filled columns, and temporal rows land in flagged
-  gaps.
+  gaps;
+* every **data-quality check, by fault injection**: each check passes on a clean copy of the
+  fixture and must report exactly the rows of a defect planted on purpose (a dropped column,
+  an impossible coordinate, a placeholder count, a clock time of `2575`, a copy from another
+  source system, a 100 m near-duplicate for Splink, a target in the wrong country of a fake
+  border file, a missing source-month, ...).
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and the fast
 tests on every push and pull request.

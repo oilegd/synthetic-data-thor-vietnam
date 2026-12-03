@@ -7,7 +7,7 @@ FORCE  ?=
 THOR    = $(UV) run thor $(if $(CONFIG),--config $(CONFIG),)
 F       = $(if $(FORCE),--force,)
 
-.PHONY: help setup ingest describe ml tda map synth fill all sample fixture \
+.PHONY: help setup ingest quality describe ml tda map synth fill all sample fixture \
         test test-slow lint format notebooks measure clean-fixture
 
 help: ## List targets
@@ -18,6 +18,9 @@ setup: ## Create .venv exactly from uv.lock
 
 ingest: ## Sanitise, type, clean and Hive-partition the raw CSV
 	$(THOR) ingest $(F)
+
+quality: ## Data-quality checks -> reports/data_quality.md (STRICT=1: exit 1 on errors)
+	$(THOR) quality $(F) $(if $(STRICT),--fail-on error,)
 
 describe: ## Descriptive tables, figures and reports/descriptive.md
 	$(THOR) describe $(F)

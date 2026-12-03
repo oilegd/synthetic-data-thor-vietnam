@@ -1,0 +1,2 @@
+column,check,failures,examples
+TGTLATDD_DDD_WGS84,"in_range(-90.0, 90.0)",9,"135.7176753, 135.7176753, 135.4597619"

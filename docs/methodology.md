@@ -5,10 +5,11 @@ forced a workaround or a downgrade. Numbers quoted here come from the full THOR 
 (`THOR_Vietnam_7_31_2013.csv`, 2.6 GB, 4,670,422 data lines, 85 columns) on a CPU-only
 laptop with 12 logical cores and 16 GB RAM.
 
-Contents: [1 Data](#1-data-and-provenance) · [2 Ingest](#2-ingest) · [3 Describe](#3-describe) ·
-[4 ML](#4-machine-learning) · [5 TDA](#5-topological-data-analysis) · [6 Maps](#6-maps) ·
-[7 Synthetic data](#7-synthetic-data-mostly-ai-local-mode) · [8 Gap filling](#8-gap-filling) ·
-[9 Reproducibility](#9-reproducibility) · [10 Deviations from the brief](#10-deviations-from-the-brief)
+Contents: [1 Data](#1-data-and-provenance) · [2 Ingest](#2-ingest) ·
+[3 Data quality](#3-data-quality) · [4 Describe](#4-describe) · [5 ML](#5-machine-learning) ·
+[6 TDA](#6-topological-data-analysis) · [7 Maps](#7-maps) ·
+[8 Synthetic data](#8-synthetic-data-mostly-ai-local-mode) · [9 Gap filling](#9-gap-filling) ·
+[10 Reproducibility](#10-reproducibility) · [11 Deviations from the brief](#11-deviations-from-the-brief)
 
 ## 1. Data and provenance
 
@@ -79,7 +80,135 @@ the full file: 1965-07/08/09 (the source systems barely cover mid-1965), 1967-11
 against ~49,600 expected), 1969-03, and 11 month x country cells. These flags are statistical
 signals of probable under-recording, not historical findings.
 
-## 3. Describe
+## 3. Data quality
+
+`thor quality` runs about 80 checks on the processed store, grouped by the usual data-quality
+dimensions: schema, completeness, validity, consistency, uniqueness, coverage, accuracy and
+drift. Each check has an explicit rule and threshold in `config/default.yaml` (`quality`) and
+returns one of five statuses: **pass**; **warn** (a warning-level rule is violated); **fail**
+(an error-level rule is violated: an impossible value, or an invariant the pipeline relies
+on); **info** (descriptive, no threshold); **skipped** (column, file or library missing).
+Every check reports the observed value, the rule, the number of affected rows out of the rows
+it could test, and a few example `RECORD_ID`s. The full table is `reports/tables/dq_checks.csv`.
+The readable report is [`reports/data_quality.md`](../reports/data_quality.md).
+
+The checks **never modify the data**. Duplicate candidates are written to a side table
+(`data/processed/quality/duplicates.parquet`: rule, record, group, rank) and joined on demand
+with `io.with_duplicate_flags`, so the processed store, and every stage built on it, stays
+unchanged. `quality.fail_on` (`never` by default; `error` or `warn`) turns findings into a
+non-zero exit code for CI.
+
+**How the checks work.** Each family of checks is one lazy Polars aggregation over the
+partitioned store, so the 4.67 million rows are never loaded at once. The run takes about 6
+minutes on the full file.
+
+* *Schema.* A **pandera** contract (Polars backend) is built at runtime from the inferred
+  schema, not hard-coded. It covers dtypes, non-null keys, a unique `RECORD_ID`, physically
+  possible coordinates, non-negative counts and the closed domains (period of day, campaign
+  phase, weapon class, month). It is validated in batches of whole partitions (at most 250,000
+  rows each), so memory stays flat. Global `RECORD_ID` uniqueness is a separate check.
+* *Consistency.* Rules re-derive every derived column from its inputs: partition keys vs
+  date, phase vs date, the coordinate flag, the 0.25°/0.125° grid columns, the `KML` copies
+  and the Indian-1960 datum copy. Functional dependencies (weapon type -> unit weight and
+  class), the source weapon code (`GUNMISSILEBOMBTYPE` 2/3/4 = rocket / missile / gun) vs the
+  derived class, service vs flying country, and attributes that should be constant within a
+  mission are tested too. So are period-of-day vs clock time and **target country vs
+  coordinates**. For the last one, Natural Earth 1:50m borders (public domain, downloaded once
+  to `data/external/`) are rasterised on a 0.02° grid with a 10 km tolerance, and North and
+  South Vietnam are split at 17°N.
+* *Uniqueness.* Three rule-based duplicate definitions apply only to rows where every rule
+  column is present, because two missing callsigns are not "equal":
+  * the **THOR FAQ** rule: same aircraft, callsign, weapon, time over target, date and
+    coordinates;
+  * the **2016 draft data-dictionary** rule;
+  * a relaxed rule without the callsign.
+
+  Near-duplicates come from **Splink** (Fellegi–Sunter scoring within one flight and weapon):
+  see the finding below.
+* *Coverage.* Months flagged by `thor ingest`; gaps per source system inside its active
+  periods; clock-time and day-of-month heaping; weekday balance. A source's active periods
+  drop 0.5% straggler records at each end, and six or more silent months split two periods.
+* *Accuracy.* The tonnage proxy is compared with published totals, and the reported coverage
+  gaps with the data. Both sets of figures are in
+  [`config/references.yaml`](../config/references.yaml), each with its source and a
+  `verified` flag. All are secondary accounts that this project could not check against the
+  primary source. If the Kaggle glossaries are present, weapon and aircraft codes and unit
+  weights are checked against them (otherwise the check reports "skipped").
+* *Drift.* Population stability index (PSI) of key categorical columns between consecutive
+  years.
+
+**How the checks are tested.** `tests/test_quality.py` uses fault injection. Every check runs
+twice: on a clean copy of the fixture, where it must pass, and on a copy with one defect
+planted on purpose, where it must report exactly the planted rows. The planted defects
+include a dropped column, a changed dtype, a date in 1980, a latitude of 123°, coordinates
+rounded to 0.1°, a weapon count of 9999, a clock time of `2575`, an unknown period code, a
+partition year that disagrees with the date, a weapon with two unit weights, a gun code on
+rockets, a datum copy 11 km off, a repeated `RECORD_ID` and exact copies. Some tests build
+their own data:
+
+* copies of records from another source system, for the duplicate rules;
+* copies 100 m and five minutes off, which Splink must find and the exact rule must miss,
+  next to other rows of the same flights (later, elsewhere, another load), which it must not
+  flag;
+* a two-record mission flown by two aircraft types;
+* clock times stored in UTC, which the period-of-day test must recognise;
+* a fake border file, with targets in the wrong country, on the wrong side of 17°N and at
+  sea;
+* a source system that falls silent for a month;
+* published totals at known ratios.
+
+**What the full file shows.** These are signals about the record, not corrections to it:
+
+| finding | evidence |
+| --- | --- |
+| 9 physically impossible coordinates | `TGTLATDD_DDD_WGS84` up to 135.7°; the contract fails. They were already outside the coordinate box, so no downstream result uses them |
+| placeholder clock times | `0800` holds 10.4% and `0000` 8.9% of `TIMEONTARGET` (a uniform day: 0.07% per minute). `0800` holds 25% of SEADAB's records, `0000` 19% of CACTA6570's |
+| clock times are UTC | a day-coded (`D`) record is in local daylight 45% of the time if `TIMEONTARGET` is local, and 93% of the time if it is UTC (Indochina is UTC+7); for night-coded records the shares are 62% and 6% |
+| malformed clock times | 10,401 values that are not `HHMM`, plus 377 impossible ones (0.23%) |
+| implausible counts | 2,430 `NUMWEAPONSDELIVERED` above 5,000, of which 109 are exactly 9999 (a placeholder); 173 `NUMOFACFT` above 100 (max 967) |
+| country vs coordinates | 3.0% of located targets lie in another country or on the wrong side of 17°N, and 1.9% lie at sea. North Vietnam is the outlier: 4.5% fall in Laos or elsewhere, and 7.3% in the Gulf of Tonkin |
+| redundant copies | the "Indian 1960" coordinates equal the WGS84 ones in 64.8% of rows (median shift 0 km); the `KML` coordinates equal them in all but 4 rows |
+| duplicate candidates | no exact duplicates. The THOR FAQ rule can only test the 2.8% of rows with a callsign, all from 1970–73 (callsigns are missing before 1970), and flags 941 extra copies. The relaxed rule tests 42% of rows and flags 12,087 (0.62%). No group spans two source systems |
+| near-duplicates | Splink scores the 36,874 pairs of rows that share date, aircraft, callsign and weapon (130,474 rows where the FAQ rule applies). 2,079 pairs reach p ≥ 0.5: 844 are already caught by the exact rules and 1,235 are not. Almost all of those share the mission number and the minute, but their coordinates sit 0.1–1 km apart (498 pairs), 1–5 km apart (493) or more than 5 km apart (238, mean p 0.71): candidate re-entries with re-digitised coordinates. The FAQ rule's own 953 pairs score a median of 0.989 |
+| coverage | months flagged at ingest: 1965-07/08/09, 1967-11 and 1969-03. CACTA6669 is silent in November 1967 (0 rows; median 46,504), which matches the reported loss of that month's tape. CACTA6570 covers two separate periods, 1965-10..12 and 1970 |
+| completeness by source | `TGTTYPE` is 87% null in SEADAB and 4% in CACTA6669. Its 39% overall null share, and the jump after 1970, are source-system artefacts |
+| published totals | tonnage proxy / published total: Laos 0.95, Cambodia 0.72. Both reported gaps (before October 1965, November 1967) are visible in the data |
+| drift | PSI above 0.25 between most consecutive years for aircraft, service, mission function and target country; largest at 1973->74, the US withdrawal |
+
+**Why a duplicate flag is only a candidate.** Rows of one flight share the flight callsign,
+date and aircraft, and often the time over target and the target. THOR's FAQ treats rows that
+agree on all of these as possible duplicates, but the record cannot tell a duplicate entry from
+two aircraft of the same flight reported separately. Mission numbers show the problem: 58% of
+the FAQ rule's pairs share a mission number, while 35% are one to four numbers apart, which is
+how separate aircraft or elements of one flight are numbered.
+
+**How the Splink model got here.** Two unsupervised designs failed:
+
+1. The first was trained on every record and seeded with a "same mission" rule. It linked
+   64% of the sampled records, nearly all of them pairs from one mission: a model of
+   missions, not of duplicates.
+2. The second was trained by EM inside flight blocks (date, aircraft, callsign). It found
+   no pair at all. In a block, 54,544 of 312,053 pairs share the exact time and place,
+   mostly the one-row-per-weapon rows of one mission. EM took that as the "match" class, so
+   even the FAQ rule's identical rows scored at most 0.67.
+
+The model now in use is a Fellegi–Sunter model *conditional on the block*:
+
+* **Block:** date, aircraft, callsign and weapon type, the fields the FAQ rule needs to be
+  equal. Only the 130,474 rows where the rule applies (callsign and weapon present) are used.
+* **m** (how a record entered twice looks) is set in `quality.splink.m`. A copy keeps its
+  mission number (0.9), weapon count and target type (0.9), and its time over target (0.85
+  exact, 0.12 within 15 minutes) and coordinates (0.85 within 100 m).
+* **u** (how two different rows of one block look) is estimated by EM over the block pairs,
+  with m and the prior fixed.
+* **The prior** is the share of block pairs the exact rule pairs, divided by an assumed recall
+  of 0.8.
+* **The cut** is p ≥ 0.5, i.e. more likely a duplicate than not.
+
+Splink then scores the pairs with these parameters. Its useful output is the set of pairs the
+exact rule misses, with a per-comparison match weight that says why each pair scored as it did.
+
+## 4. Describe
 
 All tables are lazy Polars aggregations over the partitioned store; only the aggregates are
 materialised. Figures use one colourblind-safe categorical palette in a fixed order, a
@@ -99,7 +228,7 @@ these assumptions:
 The result (~6.1 million short tons) is a **lower bound for the recorded rows**, not an
 estimate of everything dropped: records with missing weights contribute nothing.
 
-## 4. Machine learning
+## 5. Machine learning
 
 * **Target:** `ml.target` (`WEAPONTYPECLASS` by default; `MFUNC_DESC` also works). The top
   classes with ≥ 50 examples are kept, the rest become `OTHER`.
@@ -120,7 +249,7 @@ estimate of everything dropped: records with missing weights contribute nothing.
 The fitted model, feature spec and tuned parameters are saved with joblib
 (`data/processed/models/`) and reused for train-synthetic-test-real.
 
-## 5. Topological data analysis
+## 6. Topological data analysis
 
 For each month, the valid target points are:
 
@@ -160,7 +289,7 @@ persistence falls back to `ripser`; without `giotto-tda`, numpy implementations 
 feature definitions are used (tested to match within 1e-6). The backend used is logged and
 written to the report.
 
-## 6. Maps
+## 7. Maps
 
 * **Interactive:** `lonboard` `ScatterplotLayer` HTML pages (deck.gl, GPU in the browser) with
   a year range slider. The slider is a `DataFilterExtension` linked client-side with
@@ -173,7 +302,7 @@ written to the report.
   basemap. Outputs: all years, a small multiple per phase on a shared log scale, and the
   real-vs-synthetic comparisons.
 
-## 7. Synthetic data (MOSTLY AI, local mode)
+## 8. Synthetic data (MOSTLY AI, local mode)
 
 **SDK and mode.** `mostlyai[local]` 6.3.1 with `MostlyAI(local=True, ...)`: the TabularARGN
 model trains and generates on this machine through the open-source `mostlyai-engine`. No API
@@ -228,7 +357,7 @@ the real holdout.
   use and cached. If QA fails (for example offline), the stage logs it and continues; the
   error is shown in the report.
 
-## 8. Gap filling
+## 9. Gap filling
 
 `thor fill` writes `data/processed/thor_filled/` with every original row and value unchanged,
 plus synthetic rows. Each row carries:
@@ -288,7 +417,7 @@ stand-in generator):
 * `RECORD_ID`s are unique;
 * every synthetic row is fully flagged.
 
-## 9. Reproducibility
+## 10. Reproducibility
 
 * One config ([`config/default.yaml`](../config/default.yaml), seed 42) is validated with
   pydantic; unknown keys fail. `config/sample.yaml` and `config/fixture.yaml` are overlays,
@@ -308,7 +437,7 @@ stand-in generator):
   `ml.optuna.timeout_seconds` well above the expected search time to fix the trial count at
   `ml.optuna.n_trials`.
 
-## 10. Deviations from the brief
+## 11. Deviations from the brief
 
 | Brief | What was done | Why |
 | --- | --- | --- |
@@ -322,3 +451,6 @@ stand-in generator):
 | CSV read directly | streaming sanitiser first | 146 malformed lines stop both CSV readers |
 | MOSTLY AI local defaults | server bound to 127.0.0.1 on a free port (Windows) | the default listens on all interfaces on a fixed port |
 | `fill.temporal.max_rows` 100,000 | 200,000 | the flagged deficit on the full file is ~153,000; the cap is a safety limit, not a target |
+| SDMetrics as published | its pin `pandas<3` overridden to `pandas>=3` (`[tool.uv] override-dependencies`) | the rest of the stack is on pandas 3. The SDMetrics quality and diagnostic reports were run under pandas 3.1.2 without errors |
+| Splink trained without labels (EM for m and u) | a fuzzy THOR-FAQ rule: m set in the config, u by an EM step that keeps m and the prior fixed (written in NumPy, then Splink scores) | unsupervised EM learns "same mission", not "duplicate" (see [3](#3-data-quality)); Splink's own EM with fixed m sets u to 0 for a level seen only among duplicates and stops, so the u step adds 0.5 to every level count |
+| country borders bundled | Natural Earth 1:50m downloaded once to `data/external/` (skipped when offline) | public-domain data kept out of the repository |

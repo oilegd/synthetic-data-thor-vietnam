@@ -1,0 +1,16 @@
+differs_or_missing,pairs,mean_probability
+distance over 5 km apart,238,0.7096
+distance 0.1-1 km apart,220,0.9986
+NUMWEAPONSDELIVERED differs + distance 1-5 km apart,220,0.8936
+distance 1-5 km apart,217,0.9856
+NUMWEAPONSDELIVERED differs + distance 0.1-1 km apart,216,0.9888
+NUMWEAPONSDELIVERED differs + TGTTYPE differs + distance 0.1-1 km apart,28,0.8364
+TGTTYPE differs + distance 1-5 km apart,26,0.7992
+NUMWEAPONSDELIVERED differs + TGTTYPE missing + distance 1-5 km apart,18,0.7621
+TGTTYPE differs + distance 0.1-1 km apart,13,0.9766
+TGTTYPE missing + distance 1-5 km apart,12,0.9631
+TGTTYPE missing + distance 0.1-1 km apart,11,0.9964
+NUMWEAPONSDELIVERED differs + TGTTYPE missing + distance 0.1-1 km apart,5,0.9711
+MISSIONID differs + distance 0.1-1 km apart,5,0.6727
+MISSIONID differs,4,0.8210
+NUMWEAPONSDELIVERED differs,2,0.9949

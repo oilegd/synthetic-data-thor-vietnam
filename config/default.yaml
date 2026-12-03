@@ -13,6 +13,11 @@ paths:
   phases_file: config/phases.yaml
   weapon_classes_file: config/weapon_classes.yaml
   log_dir: logs
+  references_file: config/references.yaml   # published figures and reported gaps (with sources)
+  external_dir: data/external                 # cached public reference data (git-ignored)
+  # Optional THOR glossaries (shipped with the Kaggle release); checks are skipped if absent.
+  weapons_glossary: data/raw/THOR_Vietnam_Weapons_Glossary.csv
+  aircraft_glossary: data/raw/THOR_Vietnam_Aircraft_Glossary.csv
 
 runtime:
   duckdb_memory_limit: 6GB           # DuckDB spills to disk beyond this
@@ -162,3 +167,117 @@ fill:
     column: WEAPONTYPECLASS
     min_share: 0.02                  # classes below this share are topped up to it
     max_rows: 20000
+
+quality:
+  # Data-quality checks on the processed store (`thor quality`). Every column name below is
+  # optional: a check whose columns are absent from the data is reported as "skipped".
+  fail_on: never                     # error | warn | never: exit code of `thor quality`
+  examples: 5                        # example values / RECORD_IDs listed per finding
+  date_range: ["1965-01-01", "1975-12-31"]
+  unique_columns: [RECORD_ID, ID]    # must be unique; excluded from the exact-duplicate test
+  max_null_share:                    # warn above these null shares (after cleaning)
+    MSNDATE: 0.0
+    MILSERVICE: 0.01
+    AIRCRAFT_ROOT: 0.01
+    TGTCOUNTRY: 0.06
+    TGTTYPE: 0.30
+    MFUNC_DESC: 0.05
+    TGTLATDD_DDD_WGS84: 0.30
+    WEAPONTYPE: 0.60                 # THOR records many sorties without a weapon entry
+  null_jump: 0.25                    # flag years whose null share differs from the median by more
+  theater_countries: [SOUTH VIETNAM, NORTH VIETNAM, LAOS, CAMBODIA, THAILAND]
+  ranges:                            # plausible physical ranges (values outside -> warn)
+    NUMWEAPONSDELIVERED: [0, 5000]
+    NUMOFACFT: [0, 100]
+    WEAPONTYPEWEIGHT: [0, 30000]     # lb; the heaviest bomb used (BLU-82) weighs 15,000 lb
+  placeholders:                      # "magic numbers" that stand for unknown values
+    NUMWEAPONSDELIVERED: [9999, 99999]
+    NUMOFACFT: [999]
+  time_columns: [TIMEONTARGET, TIMEOFFTARGET]   # HHMM strings
+  max_invalid_time_share: 0.001
+  time_heaping_max_share: 0.05       # any single clock time above this share is a placeholder
+  max_low_precision_share: 0.10      # coordinates given to <= 1 decimal (~11 km)
+  max_outside_bbox_share: 0.01       # non-null coordinates outside ingest.bbox (or 0/0)
+  datum_columns: {lat: TGTLATDD_DDD_IND60, lon: TGTLONDDD_DDD_IND60}   # Indian 1960 datum copy
+  max_datum_shift_km: 2.0            # IND60 -> WGS84 shifts are a few hundred metres
+  max_datum_shift_share: 0.001
+  copy_columns: {KMLLATDEGDECIMAL: TGTLATDD_DDD_WGS84, KMLLONDEGDECIMAL: TGTLONDDD_DDD_WGS84}
+  floor_grid:                        # derived grid columns: floor(coordinate / step) * step
+    TGTLATROUNDPT25: [TGTLATDD_DDD_WGS84, 0.25]
+    TGTLONROUNDPT25: [TGTLONDDD_DDD_WGS84, 0.25]
+    TGTLATROUNDPT125: [TGTLATDD_DDD_WGS84, 0.125]
+    TGTLONROUNDPT125: [TGTLONDDD_DDD_WGS84, 0.125]
+  service_country:                   # MILSERVICE -> expected COUNTRYFLYINGMISSION
+    USAF: UNITED STATES OF AMERICA
+    USN: UNITED STATES OF AMERICA
+    USMC: UNITED STATES OF AMERICA
+    USA: UNITED STATES OF AMERICA
+    VNAF: VIETNAM (SOUTH)
+    RLAF: LAOS
+    KAF: KOREA (SOUTH)
+    RAAF: AUSTRALIA
+  max_service_mismatch_share: 0.01
+  weapon_code_column: GUNMISSILEBOMBTYPE
+  weapon_code_classes:               # source weapon code -> classes it may carry (codes 0/1 are broad)
+    "2": [ROCKET]
+    "3": [MISSILE, GUIDED_BOMB]
+    "4": [GUN]
+  max_weapon_code_mismatch_share: 0.01
+  max_unclassified_weapon_share: 0.01   # WEAPONTYPE present but no class assigned
+  mission_key: [MSNDATE, MISSIONID]
+  mission_constant: [AIRCRAFT_ROOT, UNIT, MILSERVICE, TAKEOFFLOCATION, TGTCOUNTRY]
+  max_mission_inconsistency: 0.05
+  period_column: PERIODOFDAY
+  period_time_column: TIMEONTARGET
+  daylight_hours: [6, 18]            # local daylight used to test the period-of-day code
+  utc_offset_hours: 7                # Indochina time; tests whether clock times are UTC
+  source_column: SOURCERECORD        # source system of each record (coverage, cross-source dups)
+  source_gap_ratio: 0.10             # source-month below this x the source's median -> gap
+  source_trim: 0.005                 # active period of a source: trim stragglers (share per end)
+  source_break_months: 6             # >= this many silent months: two periods, not a gap
+  data_fraction: 1.0                 # share of the full export in the store (sample: 0.01)
+  drift_columns: [TGTCOUNTRY, AIRCRAFT_ROOT, MILSERVICE, WEAPONTYPECLASS, PERIODOFDAY, MFUNC_DESC]
+  drift_top_k: 20
+  psi_warn: 0.25                     # population stability index between consecutive years
+  duplicates:
+    - name: thor_faq
+      source: "THOR FAQ: same aircraft, callsign, weapon, time over target, date and coordinates"
+      columns: [AIRCRAFT_ROOT, CALLSIGN, WEAPONTYPE, TIMEONTARGET, MSNDATE, TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84]
+    - name: data_dictionary
+      source: "THOR draft data dictionary (2016): date, take-off base, aircraft, unit, mission number, callsign, weapon load, target"
+      columns: [MSNDATE, TAKEOFFLOCATION, AIRCRAFT_ROOT, UNIT, MISSIONID, CALLSIGN, WEAPONTYPE, NUMWEAPONSDELIVERED, TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84]
+    - name: relaxed_no_callsign
+      source: "this project: the THOR rule without the callsign (71% of records have none) plus unit and mission"
+      columns: [MSNDATE, AIRCRAFT_ROOT, UNIT, MISSIONID, WEAPONTYPE, NUMWEAPONSDELIVERED, TIMEONTARGET, TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84]
+      max_share: 0.01
+  splink:                            # fuzzy THOR-FAQ duplicates (Splink, Fellegi-Sunter)
+    enabled: true
+    months: []                       # "YYYY-MM" list; empty = every month
+    require: [CALLSIGN, WEAPONTYPE]  # where the thor_faq rule applies (callsigns: 1970-1973 only)
+    block: [MSNDATE, AIRCRAFT_ROOT, CALLSIGN, WEAPONTYPE]  # one flight and weapon (as the FAQ rule)
+    prior_rule: thor_faq             # its pairs within the blocks set the prior
+    prior_recall: 0.8                # share of true duplicates the exact rule is assumed to catch
+    default_prior: 0.01              # within-block prior when the exact rule finds no pair
+    m:                               # P(level | one record entered twice); closest level first
+      MISSIONID: [0.90, 0.10]                   # a re-keyed row keeps its mission number
+      NUMWEAPONSDELIVERED: [0.90, 0.10]
+      TGTTYPE: [0.90, 0.10]
+      time_over_target: [0.85, 0.12, 0.03]      # exact, within the tolerance, else
+      distance: [0.85, 0.10, 0.03, 0.02]        # < distance_km[0], < [1], < [2], else
+    time_tolerance_minutes: 15
+    distance_km: [0.1, 1.0, 5.0]
+    threshold: 0.5                   # match probability: more likely a duplicate than not
+    max_records: 250000
+  boundaries:                        # TGTCOUNTRY vs the country the coordinates fall in
+    enabled: true
+    url: https://naciscdn.org/naturalearth/50m/cultural/ne_50m_admin_0_countries.zip  # public domain
+    file: ne_50m_admin_0_countries.zip
+    name_field: NAME
+    resolution_deg: 0.02
+    buffer_km: 10
+    split_lat: 17.0
+    countries: {SOUTH VIETNAM: Vietnam, NORTH VIETNAM: Vietnam, LAOS: Laos, CAMBODIA: Cambodia, THAILAND: Thailand}
+    split: {NORTH VIETNAM: north, SOUTH VIETNAM: south}
+    max_mismatch_share: 0.02
+  contract_partition_sample: null    # rows per partition validated by the pandera contract (null = all)
+  contract_batch_rows: 250000        # whole partitions are validated together up to this many rows

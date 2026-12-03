@@ -1,0 +1,4 @@
+rule,columns,applicable_records,applicable_share,duplicate_groups,extra_copies,extra_share_of_applicable,max_group_size,cross_source_groups,source
+thor_faq,"AIRCRAFT_ROOT, CALLSIGN, WEAPONTYPE, TIMEONTARGET, MSNDATE, TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84",130473,0.0279,930,941,0.0072,4,0,"THOR FAQ: same aircraft, callsign, weapon, time over target, date and coordinates"
+data_dictionary,"MSNDATE, TAKEOFFLOCATION, AIRCRAFT_ROOT, UNIT, MISSIONID, CALLSIGN, WEAPONTYPE, NUMWEAPONSDELIVERED, TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84",130473,0.0279,354,354,0.0027,2,0,"THOR draft data dictionary (2016): date, take-off base, aircraft, unit, mission number, callsign, weapon load, target"
+relaxed_no_callsign,"MSNDATE, AIRCRAFT_ROOT, UNIT, MISSIONID, WEAPONTYPE, NUMWEAPONSDELIVERED, TIMEONTARGET, TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84",1951718,0.4179,11962,12087,0.0062,4,0,this project: the THOR rule without the callsign (71% of records have none) plus unit and mission

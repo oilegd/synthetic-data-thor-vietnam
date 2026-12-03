@@ -36,3 +36,5 @@ fill:
   impute: {max_rows_per_target: 100}
   temporal: {max_rows: 200}
   rebalance: {max_rows: 100}
+quality:
+  boundaries: {enabled: false}   # no download in tests; test_quality.py uses a fake GeoJSON

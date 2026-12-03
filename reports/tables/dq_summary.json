@@ -1,0 +1,204 @@
+{
+  "counts": {
+    "fail": 2,
+    "warn": 15,
+    "info": 17,
+    "skipped": 2,
+    "pass": 43
+  },
+  "facts": {
+    "flagged_months": [
+      [
+        1965,
+        7
+      ],
+      [
+        1965,
+        8
+      ],
+      [
+        1965,
+        9
+      ],
+      [
+        1967,
+        11
+      ],
+      [
+        1969,
+        3
+      ]
+    ],
+    "source_periods": {
+      "SEADAB": [
+        [
+          23640,
+          23702
+        ]
+      ],
+      "CACTA6669": [
+        [
+          23592,
+          23639
+        ]
+      ],
+      "SACCOACT": [
+        [
+          23601,
+          23683
+        ]
+      ],
+      "CACTA6570": [
+        [
+          23589,
+          23591
+        ],
+        [
+          23640,
+          23651
+        ]
+      ]
+    },
+    "source_gaps": [
+      [
+        1967,
+        11
+      ]
+    ],
+    "heaped_times": {
+      "TIMEONTARGET": [
+        "0800",
+        "0000"
+      ],
+      "TIMEOFFTARGET": [
+        "0800",
+        "0000"
+      ]
+    },
+    "duplicates_rows": 26628,
+    "splink": {
+      "months": [],
+      "require": [
+        "CALLSIGN",
+        "WEAPONTYPE"
+      ],
+      "block": [
+        "MSNDATE",
+        "AIRCRAFT_ROOT",
+        "CALLSIGN",
+        "WEAPONTYPE"
+      ],
+      "records": 130474,
+      "truncated": false,
+      "block_pairs": 36874,
+      "exact_pairs": 953,
+      "prior": 0.032306,
+      "prior_from": "953 thor_faq pairs / recall 0.8 / 36,874 block pairs",
+      "pairs": 2079,
+      "records_in_pairs": 2854,
+      "pairs_caught_by_exact_rules": 844,
+      "pairs_beyond_exact_rules": 1235,
+      "cross_source_pairs": 0,
+      "threshold": 0.5,
+      "exact_rule_pairs_scored": {
+        "pairs": 953,
+        "median": 0.989,
+        "max": 0.999,
+        "share_above_threshold": 0.886
+      },
+      "levels": {
+        "MISSIONID": [
+          {
+            "level": "Exact match on MISSIONID",
+            "m": 0.9,
+            "u": 0.025133,
+            "pairs": 2663
+          },
+          {
+            "level": "All other comparisons",
+            "m": 0.1,
+            "u": 0.974867,
+            "pairs": 34211
+          }
+        ],
+        "NUMWEAPONSDELIVERED": [
+          {
+            "level": "Exact match on NUMWEAPONSDELIVERED",
+            "m": 0.9,
+            "u": 0.524604,
+            "pairs": 19565
+          },
+          {
+            "level": "All other comparisons",
+            "m": 0.1,
+            "u": 0.475396,
+            "pairs": 17309
+          }
+        ],
+        "TGTTYPE": [
+          {
+            "level": "Exact match on TGTTYPE",
+            "m": 0.9,
+            "u": 0.343436,
+            "pairs": 10218
+          },
+          {
+            "level": "All other comparisons",
+            "m": 0.1,
+            "u": 0.656564,
+            "pairs": 16414
+          }
+        ],
+        "time_over_target": [
+          {
+            "level": "Exact match on __TOT_MIN",
+            "m": 0.85,
+            "u": 0.042453,
+            "pairs": 3530
+          },
+          {
+            "level": "Absolute difference of '__TOT_MIN' <= 15",
+            "m": 0.12,
+            "u": 0.047954,
+            "pairs": 1741
+          },
+          {
+            "level": "All other comparisons",
+            "m": 0.03,
+            "u": 0.909593,
+            "pairs": 31571
+          }
+        ],
+        "distance": [
+          {
+            "level": "Distance less than 0.1km",
+            "m": 0.85,
+            "u": 0.057145,
+            "pairs": 2875
+          },
+          {
+            "level": "Distance less than 1.0km",
+            "m": 0.1,
+            "u": 0.015002,
+            "pairs": 1014
+          },
+          {
+            "level": "Distance less than 5.0km",
+            "m": 0.03,
+            "u": 0.047148,
+            "pairs": 2121
+          },
+          {
+            "level": "All other comparisons",
+            "m": 0.02,
+            "u": 0.880705,
+            "pairs": 30864
+          }
+        ]
+      },
+      "unobserved_levels": 0,
+      "em_iterations": 17
+    },
+    "rows": 4670420
+  }
+}

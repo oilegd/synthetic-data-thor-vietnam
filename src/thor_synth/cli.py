@@ -1,4 +1,4 @@
-"""Typer CLI: ``thor ingest | describe | ml | tda | map | synth | fill | all``."""
+"""Typer CLI: ``thor ingest | quality | describe | ml | tda | map | synth | fill | all``."""
 
 from __future__ import annotations
 
@@ -60,6 +60,31 @@ def ingest(force: Force = False) -> None:
     from thor_synth import ingest as stage
 
     stage.run(_cfg(), force)
+
+
+@app.command()
+def quality(
+    force: Force = False,
+    fail_on: Annotated[
+        str | None,
+        typer.Option(
+            help="Exit with code 1 when a check reaches this level: error | warn | never "
+            "(default: quality.fail_on in the config)."
+        ),
+    ] = None,
+) -> None:
+    """Data-quality checks (schema, completeness, validity, consistency, duplicates, coverage)."""
+    from thor_synth import quality as stage
+
+    cfg = _cfg()
+    if fail_on is not None:
+        if fail_on not in ("error", "warn", "never"):
+            raise typer.BadParameter(f"unknown level {fail_on!r}")
+        cfg.quality.fail_on = fail_on
+    code = stage.exit_code(cfg, stage.run(cfg, force))
+    if code:
+        logger.error(f"data-quality checks reached the '{cfg.quality.fail_on}' level")
+        raise typer.Exit(code)
 
 
 @app.command()
@@ -135,10 +160,11 @@ def fill(
 @app.command("all")
 def all_(force: Force = False) -> None:
     """Run every stage in order (each one skips if its outputs are up to date)."""
-    from thor_synth import describe, fill, ingest, maps, ml, synth, tda
+    from thor_synth import describe, fill, ingest, maps, ml, quality, synth, tda
 
     for name, mod in [
         ("ingest", ingest),
+        ("quality", quality),
         ("describe", describe),
         ("ml", ml),
         ("tda", tda),

@@ -152,6 +152,27 @@ def scan_filled(cfg: Settings) -> pl.LazyFrame:
     return pl.scan_parquet(cfg.paths.filled_dir, hive_partitioning=True, hive_schema=HIVE_SCHEMA)
 
 
+def with_duplicate_flags(
+    lf: pl.LazyFrame, cfg: Settings, rules: Sequence[str] | None = None
+) -> pl.LazyFrame:
+    """Add one ``dup_<rule>`` boolean per duplicate rule flagged by ``thor quality``.
+
+    The flag is True for every later copy in a duplicate group and False for the first record
+    of the group (the one to keep) and for records outside any group. The store itself is never
+    modified: the flags live in ``data/processed/quality/duplicates.parquet``.
+    """
+    path = cfg.paths.quality_dir / "duplicates.parquet"
+    require(path, "Run `thor quality` first.")
+    names = list(rules) if rules is not None else [r.name for r in cfg.quality.duplicates]
+    copies = pl.scan_parquet(path).filter(pl.col("rank") > 1).select("rule", ID_COL)
+    out = lf
+    for name in names:
+        col = f"dup_{name}"
+        ids = copies.filter(pl.col("rule") == name).select(ID_COL, pl.lit(True).alias(col))
+        out = out.join(ids, on=ID_COL, how="left").with_columns(pl.col(col).fill_null(False))
+    return out
+
+
 View = Literal["real", "augmented", "synthetic", "all"]
 
 

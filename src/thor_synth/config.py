@@ -36,6 +36,10 @@ class PathsCfg(_Strict):
     phases_file: Path
     weapon_classes_file: Path
     log_dir: Path
+    references_file: Path = Path("config/references.yaml")
+    external_dir: Path = Path("data/external")
+    weapons_glossary: Path = Path("data/raw/THOR_Vietnam_Weapons_Glossary.csv")
+    aircraft_glossary: Path = Path("data/raw/THOR_Vietnam_Aircraft_Glossary.csv")
 
     # Derived locations (kept here so every module agrees on them).
     @property
@@ -77,6 +81,10 @@ class PathsCfg(_Strict):
     @property
     def maps_dir(self) -> Path:
         return self.reports_dir / "maps"
+
+    @property
+    def quality_dir(self) -> Path:
+        return self.processed_dir / "quality"
 
 
 class RuntimeCfg(_Strict):
@@ -257,6 +265,128 @@ class FillCfg(_Strict):
     rebalance: RebalanceCfg = Field(default_factory=RebalanceCfg)
 
 
+# --------------------------------------------------------------------------- quality
+Severity = Literal["error", "warn", "info"]
+
+
+class DuplicateRule(_Strict):
+    name: str
+    columns: list[str]
+    source: str
+    severity: Severity = "warn"
+    max_share: float = 0.001  # of the records the rule applies to
+
+
+def _default_m() -> dict[str, list[float]]:
+    return {
+        "MISSIONID": [0.90, 0.10],
+        "NUMWEAPONSDELIVERED": [0.90, 0.10],
+        "TGTTYPE": [0.90, 0.10],
+        "time_over_target": [0.85, 0.12, 0.03],
+        "distance": [0.85, 0.10, 0.03, 0.02],
+    }
+
+
+class SplinkCfg(_Strict):
+    """Fuzzy version of a duplicate rule: pairs of one block that almost satisfy it (Splink).
+
+    A Fellegi-Sunter model conditional on the block: ``m`` (how a record entered twice
+    looks) is set here, ``u`` is estimated by EM over the block pairs and the prior comes
+    from the exact rule (``prior_rule``) within the blocks.
+    """
+
+    enabled: bool = True
+    months: list[str] = Field(default_factory=list)  # "YYYY-MM"; empty = every month
+    require: list[str] = Field(default_factory=lambda: ["CALLSIGN", "WEAPONTYPE"])
+    block: list[str] = Field(
+        default_factory=lambda: ["MSNDATE", "AIRCRAFT_ROOT", "CALLSIGN", "WEAPONTYPE"]
+    )
+    prior_rule: str = "thor_faq"  # exact rule whose pairs (within the blocks) set the prior
+    prior_recall: float = 0.8  # share of true duplicates the exact rule is assumed to catch
+    default_prior: float = 0.01  # within-block prior when the exact rule finds no pair
+    # P(comparison level | the two rows are one record entered twice), closest level first.
+    # Columns with two values are exact-match comparisons; ``time_over_target`` has the
+    # levels exact / within ``time_tolerance_minutes`` / else and ``distance`` one level per
+    # ``distance_km`` threshold plus else.
+    m: dict[str, list[float]] = Field(default_factory=_default_m)
+    time_tolerance_minutes: int = 15
+    distance_km: list[float] = Field(default_factory=lambda: [0.1, 1.0, 5.0])
+    threshold: float = 0.5  # match probability: "more likely a duplicate than not"
+    max_records: int = 250_000
+
+    @model_validator(mode="after")
+    def _check_m(self) -> SplinkCfg:
+        levels = {"time_over_target": 3, "distance": len(self.distance_km) + 1}
+        for name, ms in self.m.items():
+            want = levels.get(name, 2)
+            if len(ms) != want:
+                raise ValueError(f"splink.m.{name}: {len(ms)} values for {want} levels")
+            if abs(sum(ms) - 1) > 1e-6 or min(ms) <= 0:
+                raise ValueError(f"splink.m.{name}: values must be positive and sum to 1")
+        return self
+
+
+class BoundariesCfg(_Strict):
+    enabled: bool = True
+    url: str | None = None
+    file: str = "ne_50m_admin_0_countries.zip"  # cached under paths.external_dir
+    name_field: str = "NAME"
+    resolution_deg: float = 0.02
+    buffer_km: float = 10.0
+    split_lat: float = 17.0  # the 1954-1975 demarcation line (Ben Hai river, ~17 deg N)
+    countries: dict[str, str] = Field(default_factory=dict)  # TGTCOUNTRY -> boundary name
+    split: dict[str, Literal["north", "south"]] = Field(default_factory=dict)
+    max_mismatch_share: float = 0.02
+
+
+class QualityCfg(_Strict):
+    fail_on: Literal["error", "warn", "never"] = "never"
+    examples: int = 5
+    date_range: tuple[dt.date, dt.date] = (dt.date(1965, 1, 1), dt.date(1975, 12, 31))
+    unique_columns: list[str] = Field(default_factory=list)
+    max_null_share: dict[str, float] = Field(default_factory=dict)
+    null_jump: float = 0.25
+    theater_countries: list[str] = Field(default_factory=list)
+    ranges: dict[str, tuple[float, float]] = Field(default_factory=dict)
+    placeholders: dict[str, list[float]] = Field(default_factory=dict)
+    time_columns: list[str] = Field(default_factory=list)
+    max_invalid_time_share: float = 0.001
+    time_heaping_max_share: float = 0.05
+    max_low_precision_share: float = 0.10
+    max_outside_bbox_share: float = 0.01
+    datum_columns: dict[str, str] = Field(default_factory=dict)  # {lat: ..., lon: ...}
+    max_datum_shift_km: float = 2.0
+    max_datum_shift_share: float = 0.001
+    copy_columns: dict[str, str] = Field(default_factory=dict)
+    floor_grid: dict[str, tuple[str, float]] = Field(default_factory=dict)
+    service_country: dict[str, str] = Field(default_factory=dict)
+    max_service_mismatch_share: float = 0.01
+    weapon_code_column: str | None = None
+    weapon_code_classes: dict[str, list[str]] = Field(default_factory=dict)
+    max_weapon_code_mismatch_share: float = 0.01
+    max_unclassified_weapon_share: float = 0.01
+    mission_key: list[str] = Field(default_factory=list)
+    mission_constant: list[str] = Field(default_factory=list)
+    max_mission_inconsistency: float = 0.05
+    period_column: str = "PERIODOFDAY"
+    period_time_column: str = "TIMEONTARGET"
+    daylight_hours: tuple[int, int] = (6, 18)
+    utc_offset_hours: int = 7
+    source_column: str | None = None
+    source_gap_ratio: float = 0.10
+    source_trim: float = 0.005  # active period: drop this share of a source's records at each end
+    source_break_months: int = 6  # this many silent months split two reporting periods
+    data_fraction: float = 1.0  # share of the full export in the store (scales published totals)
+    drift_columns: list[str] = Field(default_factory=list)
+    drift_top_k: int = 20
+    psi_warn: float = 0.25
+    duplicates: list[DuplicateRule] = Field(default_factory=list)
+    splink: SplinkCfg = Field(default_factory=SplinkCfg)
+    boundaries: BoundariesCfg = Field(default_factory=BoundariesCfg)
+    contract_partition_sample: int | None = None  # rows per partition validated (None = all)
+    contract_batch_rows: int = 250_000  # partitions are validated together up to this size
+
+
 # --------------------------------------------------------------------------- phases
 class Phase(_Strict):
     id: str
@@ -336,6 +466,7 @@ class Settings(_Strict):
     maps: MapsCfg
     synth: SynthCfg
     fill: FillCfg
+    quality: QualityCfg = Field(default_factory=QualityCfg)
 
     # populated by load_config, not part of the YAML
     _phases: PhaseTable | None = None

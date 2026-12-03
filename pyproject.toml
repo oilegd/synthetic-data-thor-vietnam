@@ -43,6 +43,15 @@ dependencies = [
     "mostlyai[local]>=4.8",
     # listed only to pin the CPU build on Linux (see [tool.uv.sources]); mostlyai needs it
     "torch>=2.4",
+    "pandera[polars]>=0.36.0",
+    "splink>=5.0.0",
+    "mapie>=1.6.0",
+    "esda>=2.10.0",
+    "polars-h3>=0.7.1",
+    "sdmetrics>=0.33.1",
+    "mapbox-vector-tile>=2.2.0",
+    "pmtiles>=3.8.1",
+    "mlcroissant>=1.1.1",
 ]
 
 [project.scripts]
@@ -79,7 +88,9 @@ packages = ["src/thor_synth"]
 # giotto-tda 0.6.2 hard-pins scikit-learn==1.3.2, which has no NumPy-2 compatible
 # wheels and conflicts with mostlyai/shap. We override the pin and verify the parts of
 # giotto-tda we use in tests (see docs/methodology.md, "Deviations from the brief").
-override-dependencies = ["scikit-learn>=1.5,<1.6"]
+# sdmetrics 0.33 caps pandas < 3; the rest of the stack (mostlyai, polars interop) runs on
+# pandas 3, so the cap is overridden and SDMetrics is exercised under pandas 3 in the tests.
+override-dependencies = ["scikit-learn>=1.5,<1.6", "pandas>=3"]
 
 [tool.ruff]
 line-length = 100

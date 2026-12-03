@@ -32,3 +32,5 @@ fill:
   impute: {max_rows_per_target: 2000}
   temporal: {max_rows: 5000}
   rebalance: {max_rows: 2000}
+quality:
+  data_fraction: 0.01   # published totals are scaled to the 1% sample
