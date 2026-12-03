@@ -1,0 +1,13 @@
+phase,grid,cells,I,EI,z,p_sim
+rolling_thunder,prio_grid,665,0.8280,-0.0015,35.0934,0.0010
+rolling_thunder,h3_r4,907,0.8600,-0.0011,37.5002,0.0010
+post_halt,prio_grid,665,0.8585,-0.0015,37.3320,0.0010
+post_halt,h3_r4,907,0.8898,-0.0011,39.1196,0.0010
+freedom_train_linebacker_i,prio_grid,665,0.7584,-0.0015,33.2390,0.0010
+freedom_train_linebacker_i,h3_r4,907,0.8040,-0.0011,34.6441,0.0010
+late_1972_pause,prio_grid,665,0.7751,-0.0015,32.6233,0.0010
+late_1972_pause,h3_r4,907,0.8175,-0.0011,35.2061,0.0010
+linebacker_ii,prio_grid,665,0.6339,-0.0015,27.4721,0.0010
+linebacker_ii,h3_r4,907,0.6717,-0.0011,29.0528,0.0010
+wind_down,prio_grid,665,0.8136,-0.0015,33.5982,0.0010
+wind_down,h3_r4,907,0.8438,-0.0011,36.2036,0.0010

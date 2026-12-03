@@ -1,0 +1,449 @@
+{
+  "panels": {
+    "duplicates_rule": "thor_faq",
+    "duplicates_dropped": 941,
+    "records": 3539202,
+    "prio_cells": 665,
+    "h3_cells": 907,
+    "h3_resolution": 4,
+    "months": 116,
+    "first_month": "1965-10",
+    "prio_islands": 25,
+    "h3_islands": 38
+  },
+  "hotspots": [
+    {
+      "phase": "pre_rolling_thunder",
+      "label": "Pre-Rolling Thunder",
+      "records": 0,
+      "note": "no records",
+      "cells": null,
+      "active_cells": null,
+      "hot_cells": null,
+      "cold_cells": null,
+      "hot_regions": null,
+      "fdr_p": null,
+      "share_in_hot": null,
+      "hot_share_of_active": null
+    },
+    {
+      "phase": "rolling_thunder",
+      "label": "Rolling Thunder",
+      "records": 1618406,
+      "note": null,
+      "cells": 665,
+      "active_cells": 566,
+      "hot_cells": 144,
+      "cold_cells": 37,
+      "hot_regions": 1,
+      "fdr_p": 0.013609022556390979,
+      "share_in_hot": 0.9411637129372976,
+      "hot_share_of_active": 0.254416961130742
+    },
+    {
+      "phase": "post_halt",
+      "label": "Post-halt (1968-72)",
+      "records": 1532398,
+      "note": null,
+      "cells": 665,
+      "active_cells": 491,
+      "hot_cells": 143,
+      "cold_cells": 90,
+      "hot_regions": 1,
+      "fdr_p": 0.017518796992481205,
+      "share_in_hot": 0.9590648121441036,
+      "hot_share_of_active": 0.29124236252545826
+    },
+    {
+      "phase": "freedom_train_linebacker_i",
+      "label": "Freedom Train / Linebacker I",
+      "records": 216708,
+      "note": null,
+      "cells": 665,
+      "active_cells": 321,
+      "hot_cells": 103,
+      "cold_cells": 6,
+      "hot_regions": 4,
+      "fdr_p": 0.008195488721804511,
+      "share_in_hot": 0.8983563135647968,
+      "hot_share_of_active": 0.32087227414330216
+    },
+    {
+      "phase": "late_1972_pause",
+      "label": "Oct-Dec 1972 pause",
+      "records": 55488,
+      "note": null,
+      "cells": 665,
+      "active_cells": 215,
+      "hot_cells": 90,
+      "cold_cells": 2,
+      "hot_regions": 3,
+      "fdr_p": 0.006917293233082707,
+      "share_in_hot": 0.8910575259515571,
+      "hot_share_of_active": 0.4186046511627907
+    },
+    {
+      "phase": "linebacker_ii",
+      "label": "Linebacker II",
+      "records": 9259,
+      "note": null,
+      "cells": 665,
+      "active_cells": 159,
+      "hot_cells": 68,
+      "cold_cells": 0,
+      "hot_regions": 4,
+      "fdr_p": 0.005112781954887218,
+      "share_in_hot": 0.6880872664434604,
+      "hot_share_of_active": 0.4276729559748428
+    },
+    {
+      "phase": "wind_down",
+      "label": "1973-75 wind-down",
+      "records": 106943,
+      "note": null,
+      "cells": 665,
+      "active_cells": 241,
+      "hot_cells": 110,
+      "cold_cells": 1,
+      "hot_regions": 2,
+      "fdr_p": 0.008345864661654136,
+      "share_in_hot": 0.9309071187454999,
+      "hot_share_of_active": 0.45643153526970953
+    }
+  ],
+  "moran": [
+    {
+      "phase": "rolling_thunder",
+      "grid": "prio_grid",
+      "cells": 665,
+      "I": 0.8279934137925269,
+      "EI": -0.0015060240963855422,
+      "z": 35.09338383328825,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "rolling_thunder",
+      "grid": "h3_r4",
+      "cells": 907,
+      "I": 0.8599900258162562,
+      "EI": -0.0011037527593818985,
+      "z": 37.50024754830229,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "post_halt",
+      "grid": "prio_grid",
+      "cells": 665,
+      "I": 0.8585345180065824,
+      "EI": -0.0015060240963855422,
+      "z": 37.331982055737186,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "post_halt",
+      "grid": "h3_r4",
+      "cells": 907,
+      "I": 0.8897804824161774,
+      "EI": -0.0011037527593818985,
+      "z": 39.11957149094445,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "freedom_train_linebacker_i",
+      "grid": "prio_grid",
+      "cells": 665,
+      "I": 0.7584377392578497,
+      "EI": -0.0015060240963855422,
+      "z": 33.23904804964957,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "freedom_train_linebacker_i",
+      "grid": "h3_r4",
+      "cells": 907,
+      "I": 0.8039587677899982,
+      "EI": -0.0011037527593818985,
+      "z": 34.644065628513594,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "late_1972_pause",
+      "grid": "prio_grid",
+      "cells": 665,
+      "I": 0.775080483787592,
+      "EI": -0.0015060240963855422,
+      "z": 32.62332295386005,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "late_1972_pause",
+      "grid": "h3_r4",
+      "cells": 907,
+      "I": 0.8175320266972971,
+      "EI": -0.0011037527593818985,
+      "z": 35.20613047864202,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "linebacker_ii",
+      "grid": "prio_grid",
+      "cells": 665,
+      "I": 0.6339011992962723,
+      "EI": -0.0015060240963855422,
+      "z": 27.472074949795612,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "linebacker_ii",
+      "grid": "h3_r4",
+      "cells": 907,
+      "I": 0.6717272525277378,
+      "EI": -0.0011037527593818985,
+      "z": 29.052802637180704,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "wind_down",
+      "grid": "prio_grid",
+      "cells": 665,
+      "I": 0.8135637896211894,
+      "EI": -0.0015060240963855422,
+      "z": 33.598172989633944,
+      "p_sim": 0.001
+    },
+    {
+      "phase": "wind_down",
+      "grid": "h3_r4",
+      "cells": 907,
+      "I": 0.8437568844125767,
+      "EI": -0.0011037527593818985,
+      "z": 36.20355520019139,
+      "p_sim": 0.001
+    }
+  ],
+  "seconds": 82.2,
+  "tda_correlations": [
+    {
+      "grid_stat": "moran_i",
+      "tda_feature": "h0_clusters_at_sig",
+      "months": 95,
+      "spearman": 0.11469264139020091,
+      "p": 0.26840482045744124,
+      "partial_spearman": -0.07613440527067171,
+      "partial_p": 0.465797656662233
+    },
+    {
+      "grid_stat": "moran_i",
+      "tda_feature": "h0_entropy",
+      "months": 95,
+      "spearman": 0.7530375139977604,
+      "p": 1.348722128556254e-18,
+      "partial_spearman": 0.5752648820901665,
+      "partial_p": 1.3237452067439883e-09
+    },
+    {
+      "grid_stat": "moran_i",
+      "tda_feature": "h1_n_significant",
+      "months": 95,
+      "spearman": 0.1344167928245921,
+      "p": 0.19404984537683756,
+      "partial_spearman": -0.02025603642820004,
+      "partial_p": 0.8463467840517039
+    },
+    {
+      "grid_stat": "moran_i",
+      "tda_feature": "h1_total_persistence",
+      "months": 95,
+      "spearman": 0.7014557670772678,
+      "p": 2.4377841122105074e-15,
+      "partial_spearman": 0.49242241636674744,
+      "partial_p": 4.6264295030314073e-07
+    },
+    {
+      "grid_stat": "hot_regions",
+      "tda_feature": "h0_clusters_at_sig",
+      "months": 95,
+      "spearman": -0.060763160288031144,
+      "p": 0.5585836033736515,
+      "partial_spearman": 0.012913539029274876,
+      "partial_p": 0.9016863497521351
+    },
+    {
+      "grid_stat": "hot_regions",
+      "tda_feature": "h0_entropy",
+      "months": 95,
+      "spearman": -0.40397579464694117,
+      "p": 4.911643235643926e-05,
+      "partial_spearman": -0.3503705092494963,
+      "partial_p": 0.0005362984703721753
+    },
+    {
+      "grid_stat": "hot_regions",
+      "tda_feature": "h1_n_significant",
+      "months": 95,
+      "spearman": -0.13510488607986398,
+      "p": 0.19175631238813595,
+      "partial_spearman": -0.0769196263800098,
+      "partial_p": 0.46119661583675114
+    },
+    {
+      "grid_stat": "hot_regions",
+      "tda_feature": "h1_total_persistence",
+      "months": 95,
+      "spearman": -0.4672641310186751,
+      "p": 1.8085549178078346e-06,
+      "partial_spearman": -0.4264217266287877,
+      "partial_p": 1.8235301158578622e-05
+    },
+    {
+      "grid_stat": "hot_cells",
+      "tda_feature": "h0_clusters_at_sig",
+      "months": 95,
+      "spearman": 0.49217576571181854,
+      "p": 4.068315235407603e-07,
+      "partial_spearman": 0.4178178033978139,
+      "partial_p": 2.7891998271811136e-05
+    },
+    {
+      "grid_stat": "hot_cells",
+      "tda_feature": "h0_entropy",
+      "months": 95,
+      "spearman": 0.7422494076889958,
+      "p": 7.494538613509826e-18,
+      "partial_spearman": 0.6519149586032699,
+      "partial_p": 1.1055794216017846e-12
+    },
+    {
+      "grid_stat": "hot_cells",
+      "tda_feature": "h1_n_significant",
+      "months": 95,
+      "spearman": 0.4387451082387163,
+      "p": 8.690935900942368e-06,
+      "partial_spearman": 0.37257285866360973,
+      "partial_p": 0.00021733281917424548
+    },
+    {
+      "grid_stat": "hot_cells",
+      "tda_feature": "h1_total_persistence",
+      "months": 95,
+      "spearman": 0.8611838313103701,
+      "p": 4.451642865194364e-29,
+      "partial_spearman": 0.8287005591795494,
+      "partial_p": 6.45235541168924e-25
+    }
+  ],
+  "forecast": {
+    "metrics": [
+      {
+        "method": "lightgbm",
+        "rows": 15960,
+        "mae": 22.683316831237324,
+        "rmse": 122.58850347443098,
+        "poisson_deviance": 33.572819679710435,
+        "spearman": 0.5938903021684219,
+        "precision_at_20": 0.5694444444444443
+      },
+      {
+        "method": "persistence",
+        "rows": 15960,
+        "mae": 18.726441102756894,
+        "rmse": 111.3736964037136,
+        "poisson_deviance": 57.667540164395845,
+        "spearman": 0.7643715870732396,
+        "precision_at_20": 0.5770833333333333
+      },
+      {
+        "method": "seasonal",
+        "rows": 15960,
+        "mae": 46.77042606516291,
+        "rmse": 241.13186499463208,
+        "poisson_deviance": 297.9450365793283,
+        "spearman": 0.5332541439222465,
+        "precision_at_20": 0.20625000000000002
+      },
+      {
+        "method": "cell_mean",
+        "rows": 15960,
+        "mae": 62.75142320085929,
+        "rmse": 230.69185852514414,
+        "poisson_deviance": 124.00583255138557,
+        "spearman": 0.4911351545527789,
+        "precision_at_20": 0.29583333333333334
+      }
+    ],
+    "trees": 470,
+    "rows": {
+      "train": 33915,
+      "valid": 7980,
+      "test": 15960
+    },
+    "test_months": 24,
+    "unrecorded_months": [
+      "1973-11",
+      "1973-12",
+      "1974-01",
+      "1974-02",
+      "1974-03",
+      "1974-04",
+      "1974-05",
+      "1974-06",
+      "1974-07",
+      "1974-08",
+      "1974-09",
+      "1974-10",
+      "1974-11",
+      "1974-12",
+      "1975-01",
+      "1975-02",
+      "1975-03"
+    ],
+    "records_by_test_year": {
+      "1972": 365021,
+      "1973": 105110,
+      "1974": 0,
+      "1975": 122
+    },
+    "importance": [
+      {
+        "feature": "roll3",
+        "gain_share": 0.5146
+      },
+      {
+        "feature": "lag1",
+        "gain_share": 0.3555
+      },
+      {
+        "feature": "roll12",
+        "gain_share": 0.0621
+      },
+      {
+        "feature": "theater_lag1",
+        "gain_share": 0.0248
+      },
+      {
+        "feature": "month_of_year",
+        "gain_share": 0.0086
+      },
+      {
+        "feature": "lag12",
+        "gain_share": 0.0077
+      },
+      {
+        "feature": "splag1",
+        "gain_share": 0.0047
+      },
+      {
+        "feature": "lat",
+        "gain_share": 0.0037
+      },
+      {
+        "feature": "lag2",
+        "gain_share": 0.0037
+      },
+      {
+        "feature": "lag3",
+        "gain_share": 0.0036
+      }
+    ]
+  }
+}

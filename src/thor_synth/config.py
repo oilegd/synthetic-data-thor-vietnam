@@ -86,6 +86,10 @@ class PathsCfg(_Strict):
     def quality_dir(self) -> Path:
         return self.processed_dir / "quality"
 
+    @property
+    def panel_dir(self) -> Path:
+        return self.processed_dir / "panel"
+
 
 class RuntimeCfg(_Strict):
     duckdb_memory_limit: str = "6GB"
@@ -534,6 +538,52 @@ class EvaluateCfg(_Strict):
     integrity: bool = True  # re-check the filled-store invariants
 
 
+class PanelForecastCfg(_Strict):
+    """Next-month activity per PRIO-GRID cell (a historical benchmark, not a targeting aid)."""
+
+    enabled: bool = True
+    train_end_year: int = 1970
+    valid_year: int = 1971
+    test_start_year: int = 1972
+    lags: list[int] = Field(default_factory=lambda: [1, 2, 3, 12])
+    rounds: int = 2000  # upper bound; early stopping on the validation year picks the number
+    early_stopping: int = 100
+    learning_rate: float = 0.03
+    num_leaves: int = 31
+    top_k: int = 20  # precision@k: share of each month's k busiest cells that were predicted
+
+    @model_validator(mode="after")
+    def _ordered(self) -> PanelForecastCfg:
+        if not self.train_end_year < self.valid_year < self.test_start_year:
+            raise ValueError("panel.forecast: need train_end_year < valid_year < test_start_year")
+        if not self.lags or min(self.lags) < 1:
+            raise ValueError("panel.forecast.lags must be positive month offsets")
+        return self
+
+
+class PanelCfg(_Strict):
+    """Cell-month panels (PRIO-GRID 0.5 degree and H3), hotspots and a forecast benchmark."""
+
+    enabled: bool = True
+    h3_resolution: int = Field(4, ge=0, le=15)  # res 4 ~ 1,770 km2, close to a 0.5 degree cell
+    measure: Literal["records", "tons"] = "records"  # variable for hotspots and Moran's I
+    drop_duplicates_rule: str | None = "thor_faq"  # drop copies flagged by thor quality
+    # Gi* p-values are permutation counts: with N cells the false-discovery cut needs
+    # 2 / (permutations + 1) well below alpha / N, hence 9,999 (0.7 s per map of 600 cells).
+    permutations: int = 9_999
+    moran_permutations: int = 999
+    fdr_alpha: float = 0.05
+    tda_features: list[str] = Field(
+        default_factory=lambda: [
+            "h0_clusters_at_sig",
+            "h0_entropy",
+            "h1_n_significant",
+            "h1_total_persistence",
+        ]
+    )
+    forecast: PanelForecastCfg = Field(default_factory=PanelForecastCfg)
+
+
 class Settings(_Strict):
     seed: int = 42
     paths: PathsCfg
@@ -547,6 +597,7 @@ class Settings(_Strict):
     fill: FillCfg
     quality: QualityCfg = Field(default_factory=QualityCfg)
     evaluate: EvaluateCfg = Field(default_factory=EvaluateCfg)
+    panel: PanelCfg = Field(default_factory=PanelCfg)
 
     # populated by load_config, not part of the YAML
     _phases: PhaseTable | None = None

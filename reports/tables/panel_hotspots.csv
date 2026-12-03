@@ -1,0 +1,8 @@
+phase,label,records,note,cells,active_cells,hot_cells,cold_cells,hot_regions,fdr_p,share_in_hot,hot_share_of_active
+pre_rolling_thunder,Pre-Rolling Thunder,0,no records,,,,,,,,
+rolling_thunder,Rolling Thunder,1618406,,665,566,144,37,1,0.0136,0.9412,0.2544
+post_halt,Post-halt (1968-72),1532398,,665,491,143,90,1,0.0175,0.9591,0.2912
+freedom_train_linebacker_i,Freedom Train / Linebacker I,216708,,665,321,103,6,4,0.0082,0.8984,0.3209
+late_1972_pause,Oct-Dec 1972 pause,55488,,665,215,90,2,3,0.0069,0.8911,0.4186
+linebacker_ii,Linebacker II,9259,,665,159,68,0,4,0.0051,0.6881,0.4277
+wind_down,1973-75 wind-down,106943,,665,241,110,1,2,0.0083,0.9309,0.4564

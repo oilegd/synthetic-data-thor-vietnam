@@ -9,8 +9,9 @@ Contents: [1 Data](#1-data-and-provenance) · [2 Ingest](#2-ingest) ·
 [3 Data quality](#3-data-quality) · [4 Describe](#4-describe) · [5 ML](#5-machine-learning) ·
 [6 TDA](#6-topological-data-analysis) · [7 Maps](#7-maps) ·
 [8 Synthetic data](#8-synthetic-data-mostly-ai-local-mode) · [9 Gap filling](#9-gap-filling) ·
-[10 Evaluation](#10-evaluation) · [11 Reproducibility](#11-reproducibility) ·
-[12 Deviations from the brief](#12-deviations-from-the-brief)
+[10 Evaluation](#10-evaluation) · [11 Panels](#11-panels-hotspots-and-a-forecast-benchmark) ·
+[12 Reproducibility](#12-reproducibility) ·
+[13 Deviations from the brief](#13-deviations-from-the-brief)
 
 ## 1. Data and provenance
 
@@ -553,7 +554,112 @@ columns.
 
 *Integrity.* All six invariants hold on the full filled store.
 
-## 11. Reproducibility
+## 11. Panels, hotspots and a forecast benchmark
+
+`thor panel` moves from records to places. Every record with valid target coordinates is
+counted, with its tonnage, in two grids for every month:
+
+* **PRIO-GRID**, 0.5° cells numbered as in Tollefsen, Strand & Buhaug (2012). The `gid` is
+  1 at the south-west corner of the globe and runs row by row, 720 cells per row, so the
+  panel joins directly to the PRIO-GRID covariates (population, terrain, conflict events).
+* **H3** hexagons at resolution 4 (about 1,770 km², close to a 0.5° cell at these latitudes).
+
+Copies flagged by the `thor_faq` duplicate rule of `thor quality` are dropped first. Only
+cells that were active at some point enter the statistics. With the empty sea and inland
+China included, every statistic would mostly report "the war happened on land".
+
+**Hotspots (Getis-Ord Gi\*).** For each campaign phase, Gi\* compares each cell plus its eight
+neighbours with the study area as a whole, on log(1 + records). The p-values are two-sided
+and come from 9,999 conditional permutations. They are computed from esda's kept simulations
+with ties counted on both sides, then cut at a 5% false-discovery rate (Benjamini–Hochberg).
+Two details matter here:
+
+* **Ties.** esda's folded p-value counts ties on one side only. In a sparse phase, a cell of
+  zeros among zeros ties with almost every permutation, and came out as a "significant cold
+  spot". It is now not significant, and a test pins this.
+* **Resolution.** A permutation p-value cannot fall below 2 / (permutations + 1). With about
+  650 cells, the FDR cut at 999 permutations needs dozens of cells at that floor before any
+  passes. 9,999 permutations lower the floor tenfold, at the cost of well under a second per map.
+
+**Moran's I on two zonings.** The global Moran's I of every phase is computed on both grids.
+If the clustering were an artefact of where the cell edges fall (the modifiable areal unit
+problem), squares and hexagons of similar size would disagree.
+
+**Grid statistics against topology.** For every month, the stage computes the Moran's I of
+the PRIO-GRID surface, the number of Gi\* hot cells and the number of connected hot regions.
+These are set against the monthly TDA features of section 6. The closest pair is "how many
+separate hot regions" against "how many H0 clusters survive at 25 km". Both statistics grow
+with the number of points, so a partial Spearman correlation holding log monthly records
+fixed is reported next to the plain one.
+
+**Forecast benchmark.** The forecast predicts next-month records per PRIO-GRID cell:
+
+* **Model.** LightGBM with a Poisson objective. Its features use earlier months only: lags 1,
+  2, 3 and 12, 3- and 12-month means, the mean of all earlier months, months since the cell
+  was last active, the same quantities averaged over the neighbours, theatre-wide activity
+  last month, month of year and the cell centroid.
+* **Split.** It trains on years ≤ 1970, stops early on 1971 and is scored on 1972–75.
+* **Baselines.** Persistence (last month), seasonal (same month last year) and the cell's
+  mean over the training years.
+* **Metrics.** MAE, RMSE, Poisson deviance, Spearman correlation, and precision@20: the share
+  of each month's 20 busiest cells that are among the 20 predicted.
+* **Cell universe.** Every cell active at some point in the record. This is known in advance,
+  not forecast.
+* **Empty months.** A month without a single record anywhere in the theatre is a gap in the
+  record, not a month without bombing. It is neither a training target nor scored, and enters
+  the lag features as zeros.
+
+The test years include the end of the US air war in 1973. No feature can anticipate that, so
+the comparison with the simple rules matters more than the absolute error.
+
+**Results on the full file** ([`reports/panel.md`](../reports/panel.md)). The panels hold
+3,539,202 records with valid coordinates (941 duplicate copies dropped) in 665 PRIO-GRID
+cells and 907 H3 cells over 116 months.
+
+* **Hotspots.** Activity was extremely concentrated. In Rolling Thunder, 144 hot cells
+  (25% of the active cells, one connected region from the Red River delta to the south)
+  held 94% of the records; after the 1968 bombing halt, 143 hot cells held 96%. That phase
+  also has 90 *cold* cells, along the Chinese border and over the Gulf of Tonkin, where the
+  record is nearly empty while the rest of the theatre stays active. From 1972 the hot area
+  breaks up into as many as four separate regions, from North Vietnam and northern Laos to
+  the area around Saigon.
+* **Two zonings.** Moran's I is high in every phase on both grids (0.63–0.86 on PRIO-GRID,
+  0.67–0.89 on H3), always positive and never more than 0.05 apart. The clustering is not
+  an artefact of where the cell edges fall. Monthly Moran's I collapses only once, in
+  November 1967 (0.31), the recording gap that section 6 also found.
+* **Against topology.** The two families agree on how *concentrated* a month was, not on
+  how many separate areas were bombed:
+  * the direct pair, Gi\* hot regions against H0 clusters surviving at 25 km, is
+    uncorrelated (Spearman −0.06, partial 0.01);
+  * Moran's I tracks H0 entropy (0.75, partial 0.58) and H1 total persistence (0.70,
+    partial 0.49);
+  * the number of hot cells tracks H1 total persistence (0.86, partial 0.83).
+
+  Gi\* counts areas that stand out at 55 km. H0 counts gaps between individual targets at
+  25 km, so a single hot region can hold dozens of H0 clusters.
+* **Forecast.** Records with valid coordinates end in October 1973, apart from 122 records
+  in 1975. The 17 empty months in between are excluded, so 24 test months are scored, almost
+  all in 1972–73.
+
+  | method | MAE | Poisson deviance | Spearman | precision@20 |
+  | --- | ---: | ---: | ---: | ---: |
+  | LightGBM (Poisson) | 22.7 | **33.6** | 0.59 | 0.57 |
+  | persistence (last month) | **18.7** | 57.7 | **0.76** | **0.58** |
+  | seasonal (same month last year) | 46.8 | 297.9 | 0.53 | 0.21 |
+  | cell mean (training years) | 62.8 | 124.0 | 0.49 | 0.30 |
+
+  LightGBM does not beat persistence. Its MAE is 21% worse, its rank correlation lower, and
+  it finds the busiest cells equally often. Its Poisson deviance is lower, because
+  persistence predicts zero for every cell that resumes activity. The model leans on the
+  3-month mean (51% of the gain), which lags behind the fall in activity in 1973. As with the
+  TDA forecast of section 6, last month is the best single guess of next month in this
+  record.
+
+The panels are historical descriptions of a record with known errors. They are not a map of
+where ordnance lies today and must not be used for UXO clearance or any other safety or
+targeting decision.
+
+## 12. Reproducibility
 
 * One config ([`config/default.yaml`](../config/default.yaml), seed 42) is validated with
   pydantic; unknown keys fail. `config/sample.yaml` and `config/fixture.yaml` are overlays,
@@ -573,7 +679,7 @@ columns.
   `ml.optuna.timeout_seconds` well above the expected search time to fix the trial count at
   `ml.optuna.n_trials`.
 
-## 12. Deviations from the brief
+## 13. Deviations from the brief
 
 | Brief | What was done | Why |
 | --- | --- | --- |
@@ -590,5 +696,6 @@ columns.
 | SDMetrics as published | its pin `pandas<3` overridden to `pandas>=3` (`[tool.uv] override-dependencies`) | the rest of the stack is on pandas 3. The quality, diagnostic and privacy metrics run under pandas 3.1.2 (tested); `NewRowSynthesis` builds a query string that leaves pandas-3 `str` values unquoted, so text columns are handed to SDMetrics as `object` |
 | SDMetrics privacy metrics on the evaluation samples | 2,000 synthetic rows against 5,000 real and 5,000 holdout rows (`evaluate.sdmetrics.privacy_rows`, `privacy_reference_rows`) | DCR and new-row synthesis compare every synthetic row with every real row; on the 20,000-row samples a single metric ran for about 15 minutes |
 | SDMetrics quality report as published | categorical x numerical pair trends also scored with the real data's bin edges for both tables; both scores reported | the report bins each table on its own, so a few out-of-theatre synthetic coordinates shift every bin (see [10](#10-evaluation)) |
+| esda Gi\* permutation p-values (`p_sim`, or `alternative="two-sided"`) | two-sided p-values computed from esda's kept simulations (`keep_simulations=True`), ties counted on both sides, then `esda.fdr`; 9,999 permutations | the folded p-value counts ties on one side only, so in sparse phases cells of zeros among zeros came out as significant cold spots; the two-sided option gave p = 0.007 at z = 11.5, too coarse for a false-discovery cut over ~650 cells (see [11](#11-panels-hotspots-and-a-forecast-benchmark)) |
 | Splink trained without labels (EM for m and u) | a fuzzy THOR-FAQ rule: m set in the config, u by an EM step that keeps m and the prior fixed (written in NumPy, then Splink scores) | unsupervised EM learns "same mission", not "duplicate" (see [3](#3-data-quality)); Splink's own EM with fixed m sets u to 0 for a level seen only among duplicates and stops, so the u step adds 0.5 to every level count |
 | country borders bundled | Natural Earth 1:50m downloaded once to `data/external/` (skipped when offline) | public-domain data kept out of the repository |

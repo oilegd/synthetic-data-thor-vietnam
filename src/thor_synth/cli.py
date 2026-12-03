@@ -1,4 +1,4 @@
-"""Typer CLI: ``thor ingest | quality | describe | ml | tda | map | synth | fill | evaluate | all``."""
+"""Typer CLI: ``thor ingest | quality | describe | ml | tda | panel | map | synth | fill | evaluate | all``."""
 
 from __future__ import annotations
 
@@ -179,6 +179,14 @@ def evaluate(
     stage.run(_cfg(), force, parts=only or None)
 
 
+@app.command()
+def panel(force: Force = False) -> None:
+    """PRIO-GRID/H3 cell-month panels, Gi* hotspots, Moran's I vs TDA, forecast benchmark."""
+    from thor_synth import panel as stage
+
+    stage.run(_cfg(), force)
+
+
 @app.command("all")
 def all_(force: Force = False) -> None:
     """Run every stage in order (each one skips if its outputs are up to date)."""
@@ -189,6 +197,7 @@ def all_(force: Force = False) -> None:
         ingest,
         maps,
         ml,
+        panel,
         quality,
         synth,
         tda,
@@ -200,6 +209,7 @@ def all_(force: Force = False) -> None:
         ("describe", describe),
         ("ml", ml),
         ("tda", tda),
+        ("panel", panel),
         ("map", maps),
         ("synth", synth),
         ("fill", fill),

@@ -7,7 +7,7 @@ FORCE  ?=
 THOR    = $(UV) run thor $(if $(CONFIG),--config $(CONFIG),)
 F       = $(if $(FORCE),--force,)
 
-.PHONY: help setup ingest quality describe ml tda map synth fill evaluate all sample fixture \
+.PHONY: help setup ingest quality describe ml tda panel map synth fill evaluate all sample fixture \
         test test-slow lint format notebooks measure clean-fixture
 
 help: ## List targets
@@ -30,6 +30,9 @@ ml: ## LightGBM study (time split, Optuna, SHAP)
 
 tda: ## Monthly persistent homology + Mapper
 	$(THOR) tda $(F)
+
+panel: ## PRIO-GRID/H3 panels, Gi* hotspots, Moran vs TDA, forecast -> reports/panel.md
+	$(THOR) panel $(F)
 
 map: ## lonboard HTML, GeoParquet, datashader density images
 	$(THOR) map $(F)

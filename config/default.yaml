@@ -321,3 +321,23 @@ evaluate:                            # thor evaluate: how good are the imputatio
   conformance: true                  # validity/consistency checks on synthetic rows vs real
   integrity: true                    # filled-store invariants
 
+panel:                               # thor panel: cell-month panels, hotspots, forecast benchmark
+  enabled: true
+  h3_resolution: 4                   # ~1,770 km2 hexagons, close to a 0.5-degree PRIO-GRID cell
+  measure: records                   # records | tons: the variable for Gi* and Moran's I
+  drop_duplicates_rule: thor_faq     # drop copies flagged by thor quality (null: count every row)
+  permutations: 9999                 # Gi* permutations (FDR over ~600 cells needs fine p-values)
+  moran_permutations: 999            # global Moran's I
+  fdr_alpha: 0.05                    # Benjamini-Hochberg false-discovery rate for hotspots
+  tda_features: [h0_clusters_at_sig, h0_entropy, h1_n_significant, h1_total_persistence]
+  forecast:                          # next-month records per PRIO-GRID cell (historical benchmark)
+    enabled: true
+    train_end_year: 1970
+    valid_year: 1971                 # early stopping
+    test_start_year: 1972
+    lags: [1, 2, 3, 12]
+    rounds: 2000
+    early_stopping: 100
+    learning_rate: 0.03
+    num_leaves: 31
+    top_k: 20                        # precision@k: the k busiest cells of each month

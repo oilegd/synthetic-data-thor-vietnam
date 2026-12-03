@@ -1,0 +1,13 @@
+grid_stat,tda_feature,months,spearman,p,partial_spearman,partial_p
+moran_i,h0_clusters_at_sig,95,0.1147,0.2684,-0.0761,0.4658
+moran_i,h0_entropy,95,0.7530,0.0000,0.5753,0.0000
+moran_i,h1_n_significant,95,0.1344,0.1940,-0.0203,0.8463
+moran_i,h1_total_persistence,95,0.7015,0.0000,0.4924,0.0000
+hot_regions,h0_clusters_at_sig,95,-0.0608,0.5586,0.0129,0.9017
+hot_regions,h0_entropy,95,-0.4040,0.0000,-0.3504,0.0005
+hot_regions,h1_n_significant,95,-0.1351,0.1918,-0.0769,0.4612
+hot_regions,h1_total_persistence,95,-0.4673,0.0000,-0.4264,0.0000
+hot_cells,h0_clusters_at_sig,95,0.4922,0.0000,0.4178,0.0000
+hot_cells,h0_entropy,95,0.7422,0.0000,0.6519,0.0000
+hot_cells,h1_n_significant,95,0.4387,0.0000,0.3726,0.0002
+hot_cells,h1_total_persistence,95,0.8612,0.0000,0.8287,0.0000
