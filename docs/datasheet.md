@@ -53,6 +53,7 @@ Following *Datasheets for Datasets* (Gebru et al., Communications of the ACM 64(
 
 ## Maintenance
 
+- **Version.** Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0.
 - Rebuilt by the pipeline; each stage records a hash of the config it used (`data/processed/_stages/`). Errors in the source should be reported to the publisher; errors in the processing as issues on this repository.
 
 ## Fields

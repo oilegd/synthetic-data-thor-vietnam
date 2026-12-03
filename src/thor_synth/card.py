@@ -27,6 +27,7 @@ from typing import Any
 import polars as pl
 from loguru import logger
 
+from thor_synth import __version__
 from thor_synth.config import Settings
 from thor_synth.ingest import DERIVED_COLUMNS
 from thor_synth.io import ID_COL, mark_stage, stage_done
@@ -95,6 +96,11 @@ def describe_column(name: str) -> str:
 def field_rows(schema: dict[str, pl.DataType]) -> list[str]:
     """Markdown table rows, one per stored column ('|' escaped so a cell never splits)."""
     return [f"| `{c}` | {t} | {md_cell(describe_column(c))} |" for c, t in schema.items()]
+
+
+def versions(cfg: Settings) -> str:
+    """The data version (config) and the version of the code that built it (package)."""
+    return f"Dataset version {cfg.card.version}, built with thor-vietnam-synth {__version__}"
 
 
 def md_cell(text: str) -> str:
@@ -196,7 +202,7 @@ def croissant(cfg: Settings, schema: dict[str, pl.DataType], f: dict[str, Any]) 
             "the MOSTLY AI SDK. Original rows are never modified. "
             f"Not for {NOT_FOR}."
         ),
-        cite_as=f"{SOURCE}; THOR_Vietnam_7_31_2013 export. Processed with thor-vietnam-synth {c.version}.",
+        cite_as=f"{SOURCE}; THOR_Vietnam_7_31_2013 export. {versions(cfg)}.",
         license=[PUBLIC_DOMAIN_MARK],
         url=c.homepage or "https://www.data.mil/",
         version=c.version,
@@ -389,6 +395,7 @@ def datasheet(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType]) 
         "",
         "## Maintenance",
         "",
+        f"- **Version.** {versions(cfg)}.",
         "- Rebuilt by the pipeline; each stage records a hash of the config it used "
         "(`data/processed/_stages/`). Errors in the source should be reported to the publisher; errors in "
         "the processing as issues on this repository.",
@@ -486,6 +493,8 @@ def dataset_card(cfg: Settings, f: dict[str, Any], schema: dict[str, pl.DataType
         "The source is a US Government work (17 U.S.C. § 105), public domain in the United States. "
         "Credit: USAF Theater History of Operations Reports (THOR), data.mil. Confirm the licence of the "
         "derived files for your jurisdiction before publishing them.",
+        "",
+        f"{versions(cfg)}.",
         "",
     ]
     return "\n".join(yaml + body)

@@ -154,3 +154,5 @@ THOR source columns keep the names and values of the `THOR_Vietnam_7_31_2013` ex
 ## Licence and citation
 
 The source is a US Government work (17 U.S.C. § 105), public domain in the United States. Credit: USAF Theater History of Operations Reports (THOR), data.mil. Confirm the licence of the derived files for your jurisdiction before publishing them.
+
+Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0.

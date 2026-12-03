@@ -6,13 +6,15 @@ import itertools
 import json
 import re
 import sys
-from pathlib import PurePath, PurePosixPath
+import tomllib
+from pathlib import Path, PurePath, PurePosixPath
 
 import polars as pl
 import pytest
 import yaml
 from conftest import make_cfg
 
+import thor_synth
 from thor_synth import card as C
 from thor_synth.config import Settings
 from thor_synth.fill import FLAG_DTYPES
@@ -21,6 +23,12 @@ from thor_synth.io import ID_COL
 
 def test_every_fill_flag_is_documented() -> None:
     assert set(C.FLAG_DOCS) == set(FLAG_DTYPES)
+
+
+def test_package_version_comes_from_pyproject() -> None:
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert thor_synth.__version__ == project["version"]
 
 
 def test_field_rows_keep_three_cells(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -126,6 +134,10 @@ def test_croissant_validates_and_reads_records(carded: tuple[Settings, dict]) ->
     assert {ID_COL, "is_synthetic", "fill_mode", cfg.ingest.lat_column} <= fields
     assert "year" not in fields  # partition keys live in the paths
     assert any("UXO" in x for x in meta["rai:dataLimitations"])
+    # the data version and the version of the code that built it, each named as such
+    assert meta["version"] == cfg.card.version
+    assert f"Dataset version {cfg.card.version}" in meta["citeAs"]
+    assert f"built with thor-vietnam-synth {thor_synth.__version__}" in meta["citeAs"]
     ds = mlc.Dataset(jsonld=str(path))
     rows = list(itertools.islice(ds.records("records"), 3))
     assert len(rows) == 3
