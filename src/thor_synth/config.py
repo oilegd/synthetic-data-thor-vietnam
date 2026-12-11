@@ -114,12 +114,27 @@ class GapIgnore(_Strict):
     group_value: str | None = None  # None = applies to the month level and every group
 
 
+class GapDocumented(_Strict):
+    start: dt.date
+    end: dt.date
+    source: str  # the primary source that reports the loss
+
+
 class GapsCfg(_Strict):
     window_months: int = 13
     low_ratio: float = 0.35
     min_expected: int = 500
     by: list[str] = Field(default_factory=list)
     ignore: list[GapIgnore] = Field(default_factory=list)
+    # Why a flagged month is short (the `cause` column of the gap tables):
+    #   out_of_coverage  the whole month lies before `coverage_start`
+    #   documented_loss  a primary source reports the records as lost (`documented`)
+    #   statistical      neither: the month is only far below its neighbours
+    coverage_start: dt.date | None = None
+    coverage_source: str | None = None
+    documented: list[GapDocumented] = Field(default_factory=list)
+    # false: months before the record starts are reported but never filled
+    fill_out_of_coverage: bool = False
 
 
 class IngestCfg(_Strict):
@@ -164,6 +179,9 @@ class OptunaCfg(_Strict):
     n_trials: int = 30
     timeout_seconds: int = 900
     n_estimators: int = 600
+    # The search stops on wall-clock time, so its result depends on the machine. It is stored
+    # with the reports (ml_best_params.json) and used again for the same setup.
+    reuse: bool = True
 
 
 class MLCfg(_Strict):
@@ -178,6 +196,15 @@ class MLCfg(_Strict):
     split: SplitCfg = Field(default_factory=SplitCfg)
     lgbm: dict[str, Any] = Field(default_factory=dict)
     early_stopping_rounds: int = 100
+    # Weights tried per record, (n / (classes * n_class)) ** p: none p=0, sqrt p=0.5, balanced p=1.
+    # The validation year picks one.
+    class_weights: list[Literal["none", "sqrt", "balanced"]] = Field(
+        default_factory=lambda: ["none", "sqrt", "balanced"], min_length=1
+    )
+    # Features left out in one extra fit, to report what they add.
+    ablation_features: list[str] = Field(
+        default_factory=lambda: ["NUMWEAPONSDELIVERED", "MFUNC_DESC", "SOURCERECORD"]
+    )
     optuna: OptunaCfg = Field(default_factory=OptunaCfg)
     shap_sample: int = 5000
 
@@ -201,8 +228,8 @@ class TdaCfg(_Strict):
     sampling: Literal["fps", "random"] = "fps"
     dedup_grid_m: float = 500.0
     min_points: int = 50
-    max_edge_length_km: float = 200.0
-    significance_km: float = 10.0
+    max_edge_length_km: float = 100.0
+    significance_km: float = 25.0
     n_threads: int = -1
     mapper: MapperCfg = Field(default_factory=MapperCfg)
     regression: TdaRegressionCfg = Field(default_factory=TdaRegressionCfg)
@@ -231,15 +258,48 @@ class SynthCfg(_Strict):
     holdout_frac: float = 0.2
     generator_name: str = "thor-vietnam"
     model: str = "MOSTLY_AI/Small"
-    max_training_time: float = 20
-    max_epochs: float = 100
+    max_training_time: float = 20.0
+    max_epochs: float = 100.0
     max_sample_size: int | None = None
     value_protection: bool = False
     batch_size: int | None = None
     local_dir: Path = Path("data/interim/mostlyai")
     categorical_columns: list[str]
     numeric_columns: list[str]
+    # derived column -> the column it is a function of. A derived column is never generated:
+    # the generator learns the source column and the derived value is looked up in the real
+    # records (so a weapon class or unit weight cannot contradict its weapon type).
+    derived_columns: dict[str, str] = Field(default_factory=dict)
+    # "YYYY-MM" months kept out of the generator's training data. `thor evaluate` fills them
+    # as if they were gaps and compares the result with what was recorded (gap_backtest).
+    holdout_months: list[str] = Field(
+        default_factory=lambda: ["1966-09", "1968-09", "1970-09", "1972-09"]
+    )
     qa: QaCfg = Field(default_factory=QaCfg)
+
+    @field_validator("holdout_months")
+    @classmethod
+    def _months(cls, v: list[str]) -> list[str]:
+        for m in v:
+            dt.datetime.strptime(m, "%Y-%m")
+        return sorted(dict.fromkeys(v))
+
+    def backtest_months(self) -> list[tuple[int, int]]:
+        """`holdout_months` as (year, month) pairs."""
+        return [(int(m[:4]), int(m[5:7])) for m in self.holdout_months]
+
+    @model_validator(mode="after")
+    def _derived(self) -> SynthCfg:
+        modelled = {*self.categorical_columns, *self.numeric_columns}
+        for col, source in self.derived_columns.items():
+            if col not in modelled:
+                raise ValueError(f"synth.derived_columns: {col!r} is not a modelled column")
+            if source not in self.categorical_columns or source in self.derived_columns:
+                raise ValueError(
+                    f"synth.derived_columns: the source {source!r} of {col!r} must be a "
+                    "categorical column that is not derived itself"
+                )
+        return self
 
 
 class ImputeTarget(_Strict):
@@ -251,13 +311,18 @@ class ImputeTarget(_Strict):
 class ImputeCfg(_Strict):
     enabled: bool = True
     max_rows_per_target: int | None = 50_000
+    draws: int = Field(default=10, ge=1)  # generations per record: one is stored, all are compared
+    chunk_rows: int = Field(default=250_000, ge=1)  # rows per generation call (records x draws)
+    country_check: bool = True  # store only coordinates inside the record's stated country
     targets: list[ImputeTarget] = Field(default_factory=list)
 
 
 class TemporalCfg(_Strict):
     enabled: bool = True
-    max_rows: int = 100_000
-    levels: list[Literal["month", "month_country"]] = Field(default_factory=lambda: ["month"])
+    max_rows: int = 200_000
+    levels: list[Literal["month", "month_country"]] = Field(
+        default_factory=lambda: ["month", "month_country"]
+    )
 
 
 class RebalanceCfg(_Strict):
@@ -347,6 +412,22 @@ class BoundariesCfg(_Strict):
     max_mismatch_share: float = 0.02
 
 
+class WeightsCfg(_Strict):
+    """Recorded load weights against count x unit weight, per source system."""
+
+    enabled: bool = True
+    loaded_column: str = "WEAPONSLOADEDWEIGHT"
+    count_column: str = "NUMWEAPONSDELIVERED"
+    unit_column: str = "WEAPONTYPEWEIGHT"
+    aircraft_column: str = "NUMOFACFT"
+    min_rows: int = Field(1000, ge=1)  # a source system is judged on at least this many figures
+    max_trailing_zero_share: float = 0.99  # load weights of one system ending in zero
+    ratio_range: tuple[float, float] = (0.8, 1.5)  # median load weight / (count x unit weight)
+    heavy_bombers: list[str] = Field(default_factory=lambda: ["B52"])  # AIRCRAFT_ROOT values
+    max_tons_per_aircraft: float = 50.0  # tons of 2,000 lb, far above what the aircraft carries
+    max_overload_share: float = 0.01
+
+
 class QualityCfg(_Strict):
     fail_on: Literal["error", "warn", "never"] = "never"
     examples: int = 5
@@ -391,6 +472,7 @@ class QualityCfg(_Strict):
     duplicates: list[DuplicateRule] = Field(default_factory=list)
     splink: SplinkCfg = Field(default_factory=SplinkCfg)
     boundaries: BoundariesCfg = Field(default_factory=BoundariesCfg)
+    weights: WeightsCfg = Field(default_factory=WeightsCfg)
     contract_partition_sample: int | None = None  # rows per partition validated (None = all)
     contract_batch_rows: int = 250_000  # partitions are validated together up to this size
 
@@ -462,7 +544,6 @@ class WeaponClassTable(_Strict):
         return seen
 
 
-# --------------------------------------------------------------------------- root
 # --------------------------------------------------------------------------- evaluate
 class ImputationTask(_Strict):
     """One masking test: hide ``mask`` in real holdout rows, impute, score ``column``."""
@@ -493,8 +574,23 @@ class ImputationEvalCfg(_Strict):
     tasks: list[ImputationTask] = Field(default_factory=_default_tasks)
     n_rows: int = 5_000  # masked holdout rows per task
     train_rows: int = 50_000  # training rows the baselines learn from
-    methods: list[Literal["mode", "hot_deck", "lightgbm", "mice", "mostly_ai"]] = Field(
-        default_factory=lambda: ["mode", "hot_deck", "lightgbm", "mice", "mostly_ai"]
+    methods: list[
+        Literal["mode", "hot_deck", "lightgbm", "mice", "mostly_ai", "mostly_ai_consensus"]
+    ] = Field(
+        default_factory=lambda: [
+            "mode",
+            "hot_deck",
+            "lightgbm",
+            "mice",
+            "mostly_ai",
+            "mostly_ai_consensus",
+        ]
+    )
+    designs: list[Literal["random", "structured"]] = Field(
+        default_factory=lambda: ["random", "structured"]
+    )
+    structured_strata: list[str] = Field(
+        default_factory=lambda: ["SOURCERECORD", "year", "AIRCRAFT_ROOT"]
     )
     hot_deck_strata: list[list[str]] = Field(
         default_factory=lambda: [["year", "month", "AIRCRAFT_ROOT"], ["year", "month"]]
@@ -511,6 +607,12 @@ class ConformalCfg(_Strict):
     sample_size: int = 200_000  # labelled rows from the calibration and test years
     confidence_levels: list[float] = Field(default_factory=lambda: [0.8, 0.9, 0.95])
     scores: list[Literal["lac", "aps"]] = Field(default_factory=lambda: ["lac", "aps"])
+    # One threshold per class needs rows of that class: below this many calibration rows a
+    # class keeps the common threshold. Also the least rows a class or a month must have to
+    # be reported on its own.
+    min_class_rows: int = Field(50, ge=1)
+    # Recalibrate for every test month on the months before it (0 = off).
+    rolling_months: int = Field(12, ge=0)
 
 
 class SpatialCVCfg(_Strict):
@@ -533,8 +635,37 @@ class SDMetricsCfg(_Strict):
     sensitive_columns: list[str] = Field(default_factory=lambda: ["TGTCOUNTRY"])
 
 
+class GapBacktestCfg(_Strict):
+    """Fill the months of `synth.holdout_months` like gaps and compare with the real records."""
+
+    enabled: bool = True
+    max_rows_per_month: int = 20_000  # records generated (and compared) per month
+    cell_deg: float = 0.5  # grid for the spatial comparison (0.5 = PRIO-GRID cells)
+
+
+class BaselinesCfg(_Strict):
+    """Score two generators that learn almost nothing with the trained generator's measures."""
+
+    enabled: bool = True
+    n_rows: int = 50_000  # rows of each sample (real training, synthetic and the two baselines)
+    hot_deck_strata: list[str] = Field(default_factory=lambda: ["year", "month", "TGTCOUNTRY"])
+    qa: bool = True  # also the mostlyai-qa accuracy (only when synth.qa.enabled)
+
+
+class SamplingCfg(_Strict):
+    """Sensitivity of the synthetic sample to the generator's sampling settings (opt-in)."""
+
+    enabled: bool = False
+    temperatures: list[float] = Field(default_factory=lambda: [0.7, 0.85, 1.0])
+    top_p: list[float] = Field(default_factory=lambda: [0.95, 1.0])
+    n_rows: int = 20_000  # rows generated per setting
+
+
 class EvaluateCfg(_Strict):
     imputation: ImputationEvalCfg = Field(default_factory=ImputationEvalCfg)
+    gap_backtest: GapBacktestCfg = Field(default_factory=GapBacktestCfg)
+    baselines: BaselinesCfg = Field(default_factory=BaselinesCfg)
+    sampling: SamplingCfg = Field(default_factory=SamplingCfg)
     conformal: ConformalCfg = Field(default_factory=ConformalCfg)
     spatial_cv: SpatialCVCfg = Field(default_factory=SpatialCVCfg)
     sdmetrics: SDMetricsCfg = Field(default_factory=SDMetricsCfg)
@@ -599,8 +730,11 @@ class SiteCfg(_Strict):
     drop_duplicates_rule: str | None = "thor_faq"
     title: str = "THOR Vietnam: recorded air strikes per hexagon"
     port: int = 8765  # `thor site --serve` (127.0.0.1 only)
-    maplibre_version: str = "4"  # npm major versions loaded from unpkg by the page
-    pmtiles_js_version: str = "3"
+    # The page needs two JavaScript libraries. With `vendor` they are downloaded once (exact
+    # versions below) and written next to the page, which then loads no code from a CDN.
+    vendor: bool = True
+    maplibre_version: str = "4.7.1"  # npm versions (unpkg)
+    pmtiles_js_version: str = "3.2.1"
 
     @field_validator("zoom_resolutions")
     @classmethod
@@ -641,12 +775,16 @@ class MissionsCfg(_Strict):
         default_factory=lambda: ["NUMWEAPONSDELIVERED", "WEAPONTYPEWEIGHT"]
     )
     parent_threshold: float = Field(0.95, gt=0, le=1)
+    # The mission's most frequent target coordinate goes to the mission table; each record
+    # then only says whether it is at that target and, if not, how far off. False puts the
+    # coordinates in the record table (the 1.0.0 layout, where every record drew its own).
+    target_in_mission: bool = True
     n_missions: int = 30_000  # sampled at random among missions with <= max_records records
     max_records: int = 40
     holdout_frac: float = 0.2
     generator_name: str = "thor-vietnam-missions"
-    max_training_time: float = 15  # minutes, per table
-    max_epochs: float = 100
+    max_training_time: float = 15.0  # minutes, per table
+    max_epochs: float = 100.0
     qa: bool = True  # mostlyai-qa report (the MOSTLY AI home is synth.local_dir)
 
 
@@ -656,7 +794,7 @@ class CardCfg(_Strict):
     enabled: bool = True
     name: str = "thor-vietnam-filled"
     title: str = "THOR Vietnam: cleaned, quality-checked records with flagged gap filling"
-    version: str = "1.0.0"
+    version: str = "1.1.0"
     homepage: str | None = None  # where the data will be published (null: not published)
     store: Literal["filled", "processed"] = "filled"  # which store the Croissant file describes
     # licence of the derived data (cleaning, flags, synthetic rows, documentation); the THOR
@@ -714,11 +852,42 @@ class Settings(_Strict):
             self._weapons = load_weapon_classes(self.paths.weapon_classes_file)
         return self._weapons
 
-    def section_hash(self, *sections: str) -> str:
-        """Stable short hash of the given config sections (used by stage markers)."""
+    def section_hash(self, *keys: str) -> str:
+        """Stable short hash of config sections or dotted keys (used by stage markers).
+
+        The seed always counts. Keys in ``HASH_EXCLUDE`` never do: they say where or how a
+        stage runs, not what it produces, so the hash is the same in every checkout.
+        """
         dump = self.model_dump(mode="json")
-        payload = {s: dump[s] for s in sections} if sections else dump
+        for dotted in HASH_EXCLUDE:
+            *parents, leaf = dotted.split(".")
+            node: Any = dump
+            for part in parents:
+                node = node.get(part, {}) if isinstance(node, dict) else {}
+            if isinstance(node, dict):
+                node.pop(leaf, None)
+        payload = {k: _dig(dump, k) for k in sorted({*keys, "seed"})} if keys else dump
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
+
+
+# Settings that do not change a stage's outputs (see Settings.section_hash).
+HASH_EXCLUDE = (
+    "synth.local_dir",  # where the MOSTLY AI home lives
+    "quality.fail_on",  # exit-code policy of `thor quality`
+    "site.port",  # local preview server
+    "release.private",  # visibility when the repository is created
+    "tda.n_threads",
+    "runtime.duckdb_threads",
+)
+
+
+def _dig(dump: dict[str, Any], dotted: str) -> Any:
+    node: Any = dump
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            raise KeyError(f"no config key {dotted!r}")
+        node = node[part]
+    return node
 
 
 def _resolve_paths(raw: dict[str, Any], root: Path) -> None:

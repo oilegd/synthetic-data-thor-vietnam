@@ -2,6 +2,8 @@
 
 Run ``uv run python tests/fixtures/make_fixture.py`` to rebuild ``thor_fixture.csv``.
 All rows are synthetic and random; only the 85-column header mirrors the data.mil export.
+``write_public`` writes the same fake rows in the 47-column layout of the public release
+(the copy that is still downloadable); the tests build that file when they need it.
 The fixture deliberately contains the problems the pipeline must handle: UTF-8 BOM and
 mixed-case header, CRLF endings, a quoted field with an embedded comma, a stray quote,
 unparseable dates, NULL/zero/out-of-box coordinates, -1 sentinels, lower-case and padded
@@ -84,11 +86,12 @@ def _csv_field(v: str) -> str:
     return f'"{v}"' if ("," in v or '"' in v) else v
 
 
-def make_rows(seed: int = 42) -> list[str]:
+def make_records(seed: int = 42) -> list[dict[str, str]]:
+    """The fake rows as dicts keyed by the 85 data.mil column names."""
     rng = random.Random(seed)
     months = [ym for ym in _months() if ym != (1970, 3)]  # 1970-03: empty month
     weights = [0.1 if ym == (1971, 8) else 1.0 for ym in months]  # 1971-08: under-recorded
-    lines = []
+    rows = []
     for i in range(2000):
         y, m = rng.choices(months, weights=weights)[0]
         d = rng.randint(1, 28)
@@ -161,17 +164,85 @@ def make_rows(seed: int = 42) -> list[str]:
             TgtLatDeg_WGS84=lat.split(".")[0] if "." in lat else "NULL",
             TgtLatDecimal_WGS84=("0" + lat.split(".")[1]) if "." in lat else "NULL",
         )
-        fields = [_csv_field(row[c]) for c in COLS]
+        rows.append(row)
+    return rows
+
+
+def _lines(records: list[dict[str, str]], cols: list[str], callsign: str) -> list[str]:
+    lines = []
+    for i, row in enumerate(records):
+        fields = [_csv_field(row[c]) for c in cols]
         if i == 1234:  # stray, unterminated quote as found in the real export
-            fields[COLS.index("Callsign")] = '"OB   33'
+            fields[cols.index(callsign)] = '"OB   33'
         lines.append(",".join(fields))
     return lines
 
 
+def _write(path: Path, header: str, lines: list[str]) -> Path:
+    body = "\r\n".join(lines) + "\r\n"
+    path.write_bytes(("\ufeff" + header + "\r\n" + body).encode("utf-8"))
+    return path
+
+
+def make_rows(seed: int = 42) -> list[str]:
+    return _lines(make_records(seed), COLS, "Callsign")
+
+
+# --------------------------------------------------------------------------- public layout
+# The 47 columns of the public release, in its order. Names as listed (lower-cased) by a
+# published notebook that reads the data.world copy; ingest upper-cases every header, so the
+# case written here does not matter.
+PUBLIC_HEADER = (
+    "THOR_DATA_VIET_ID,COUNTRYFLYINGMISSION,MILSERVICE,MSNDATE,SOURCEID,SOURCERECORD,"
+    "VALID_AIRCRAFT_ROOT,TAKEOFFLOCATION,TGTLATDD_DDD_WGS84,TGTLONDDD_DDD_WGS84,TGTTYPE,"
+    "NUMWEAPONSDELIVERED,TIMEONTARGET,WEAPONTYPE,WEAPONTYPECLASS,WEAPONTYPEWEIGHT,"
+    "AIRCRAFT_ORIGINAL,AIRCRAFT_ROOT,AIRFORCEGROUP,AIRFORCESQDN,CALLSIGN,FLTHOURS,MFUNC,"
+    "MFUNC_DESC,MISSIONID,NUMOFACFT,OPERATIONSUPPORTED,PERIODOFDAY,UNIT,TGTCLOUDCOVER,"
+    "TGTCONTROL,TGTCOUNTRY,TGTID,TGTORIGCOORDS,TGTORIGCOORDSFORMAT,TGTWEATHER,ADDITIONALINFO,"
+    "GEOZONE,ID,MFUNC_DESC_CLASS,NUMWEAPONSJETTISONED,NUMWEAPONSRETURNED,RELEASEALTITUDE,"
+    "RELEASEFLTSPEED,RESULTSBDA,TIMEOFFTARGET,WEAPONSLOADEDWEIGHT"
+)
+PUBLIC_COLS = PUBLIC_HEADER.split(",")
+# stand-in labels for the class column this layout ships (ingest keeps a shipped class as is)
+PUBLIC_CLASSES = {"0": "SUPPORT", "1": "BOMB", "2": "ROCKET", "3": "MISSILE", "4": "GUN"}
+NON_KINETIC = {"PHOTO RECCE", "COMBT CARGO AIR  DROP", "ESCORT/COVER", "?"}
+
+
+def _public_date(date: str, i: int) -> str:
+    """The three date spellings ingest accepts, mixed in one column; bad dates stay bad."""
+    if len(date) != 8 or not date.isdigit() or not 1 <= int(date[4:6]) <= 12:
+        return date
+    y, m, d = date[:4], date[4:6], date[6:]
+    if i % 3 == 0:
+        return f"{y}-{m}-{d}"
+    return f"{m}/{d}/{y}" if i % 7 == 0 else date
+
+
+def make_public_records(seed: int = 42) -> list[dict[str, str]]:
+    shared = {c.upper(): c for c in COLS}
+    out = []
+    for i, row in enumerate(make_records(seed)):
+        known = row["WeaponType"] not in ("", "UNKNOWN")
+        rec = {c: row[shared[c]] for c in PUBLIC_COLS if c in shared}
+        rec |= {
+            "THOR_DATA_VIET_ID": str(i + 1),
+            "MSNDATE": _public_date(row["MSNDate"], i),
+            "VALID_AIRCRAFT_ROOT": row["Aircraft_Root"],
+            "WEAPONTYPECLASS": PUBLIC_CLASSES[row["GunMissileBombType"]] if known else "",
+            "GEOZONE": ("XD", "YD", "WE", "")[i % 4],
+            "MFUNC_DESC_CLASS": "NONKINETIC" if row["MFUNC_DESC"] in NON_KINETIC else "KINETIC",
+        }
+        out.append(rec)
+    return out
+
+
+def write_public(path: Path, seed: int = 42) -> Path:
+    """Write the fake rows in the public 47-column layout."""
+    return _write(path, PUBLIC_HEADER, _lines(make_public_records(seed), PUBLIC_COLS, "CALLSIGN"))
+
+
 def main() -> None:
-    out = Path(__file__).with_name("thor_fixture.csv")
-    body = "\r\n".join(make_rows()) + "\r\n"
-    out.write_bytes(("﻿" + HEADER + "\r\n" + body).encode("utf-8"))
+    out = _write(Path(__file__).with_name("thor_fixture.csv"), HEADER, make_rows())
     print(f"wrote {out}")
 
 

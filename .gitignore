@@ -2,9 +2,10 @@
 data/
 !data/.gitkeep
 logs/
-# generated reports for the sample/fixture profiles
+# generated reports for the sample/fixture/long profiles
 reports/sample/
 reports/fixture/
+reports/long/
 # python / tooling
 __pycache__/
 *.py[cod]

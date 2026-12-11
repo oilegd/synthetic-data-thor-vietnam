@@ -25,6 +25,7 @@ from loguru import logger
 
 from thor_synth import plotting
 from thor_synth.config import Settings
+from thor_synth.geo import mercator
 from thor_synth.io import (
     list_partitions,
     mark_stage,
@@ -82,12 +83,6 @@ def weapon_group(col: str = "WEAPONTYPECLASS") -> pl.Expr:
         .fill_null("Other / unknown")
         .alias("weapon_group")
     )
-
-
-def lnglat_to_mercator(lon: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    x = np.radians(lon) * 6378137.0
-    y = np.log(np.tan(np.pi / 4 + np.radians(lat) / 2)) * 6378137.0
-    return x, y
 
 
 # --------------------------------------------------------------------------- interactive (lonboard)
@@ -262,8 +257,8 @@ def export_geoparquet(cfg: Settings, path: Path) -> dict[str, float]:
 # --------------------------------------------------------------------------- datashader
 def _canvas(cfg: Settings) -> ds.Canvas:
     e = cfg.maps.extent
-    x0, y0 = lnglat_to_mercator(np.array([e.lon_min]), np.array([e.lat_min]))
-    x1, y1 = lnglat_to_mercator(np.array([e.lon_max]), np.array([e.lat_max]))
+    x0, y0 = mercator(np.array([e.lat_min]), np.array([e.lon_min]))
+    x1, y1 = mercator(np.array([e.lat_max]), np.array([e.lon_max]))
     return ds.Canvas(
         plot_width=cfg.maps.raster_width,
         plot_height=cfg.maps.raster_height,
@@ -297,7 +292,7 @@ def density_aggregates(
             )
             if d.height == 0:
                 continue
-            x, y = lnglat_to_mercator(d[ic.lon_column].to_numpy(), d[ic.lat_column].to_numpy())
+            x, y = mercator(d[ic.lat_column].to_numpy(), d[ic.lon_column].to_numpy())
             pdf = pd.DataFrame({"x": x, "y": y})  # small (one partition, two float columns)
             keys = ["all"]
             phases = d["campaign_phase"].to_numpy()
@@ -524,7 +519,7 @@ def run(cfg: Settings, force: bool = False) -> None:
         cfg.paths.tables_dir / "maps_summary.json",
     )
     _write_report(cfg, maps, figs, geo)
-    mark_stage(cfg, STAGE, ["maps"])
+    mark_stage(cfg, STAGE, outputs(cfg))
     logger.info(f"map done: {len(maps)} interactive maps, {len(figs)} static images")
 
 

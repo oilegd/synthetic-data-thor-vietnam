@@ -40,6 +40,7 @@ from thor_synth.ingest import phase_expr, valid_coord_expr
 from thor_synth.io import (
     ID_COL,
     mark_stage,
+    read_marker,
     rel,
     require,
     scan_thor,
@@ -55,6 +56,7 @@ TABLE = "thor"  # table name inside the generator
 LATLON = "LATLON"
 DATE_PARTS = ("year", "month", "day")
 SOURCE_ID = "__SOURCE_ID"  # passthrough column carried through seeded generation
+DRAW = "__DRAW"  # passthrough column: which of the repeated generations of a seed row
 GENERATED_PHASE = "campaign_phase_generated"
 
 
@@ -63,6 +65,11 @@ def model_columns(cfg: Settings) -> list[str]:
     s = cfg.synth
     cats = [c for c in s.categorical_columns if c not in DATE_PARTS]
     return [*DATE_PARTS, *cats, *s.numeric_columns, LATLON]
+
+
+def generator_columns(cfg: Settings) -> list[str]:
+    """The model-frame columns the generator learns: every column that is not derived."""
+    return [c for c in model_columns(cfg) if c not in cfg.synth.derived_columns]
 
 
 def source_columns(cfg: Settings) -> list[str]:
@@ -95,7 +102,7 @@ def processed_targets(cfg: Settings, model_col: str) -> list[str]:
 def encodings(cfg: Settings) -> list[dict[str, str]]:
     numeric = set(cfg.synth.numeric_columns)
     out = []
-    for c in model_columns(cfg):
+    for c in generator_columns(cfg):
         if c == LATLON:
             enc = "TABULAR_LAT_LONG"
         elif c in numeric:
@@ -170,6 +177,61 @@ def synthetic_as_processed(cfg: Settings) -> pl.LazyFrame:
     return from_model_frame(pl.scan_parquet(path), cfg)
 
 
+# --------------------------------------------------------------------------- derived columns
+def derivation_path(cfg: Settings, source: str) -> Path:
+    return cfg.paths.synth_dir / f"derived_from_{source}.parquet"
+
+
+def derivation(cfg: Settings, source: str, rebuild: bool = False) -> pl.DataFrame:
+    """The value of each column derived from ``source``, for every value of ``source``.
+
+    Read from the whole processed store: the most frequent value among the records with that
+    source value. The missing source value is a row too, so a generated record without a
+    weapon type gets what such records have in the real data (no class, weight 0). The table
+    is kept next to the generator; `make_split` rebuilds it.
+    """
+    cols = [c for c, s in cfg.synth.derived_columns.items() if s == source]
+    path = derivation_path(cfg, source)
+    if path.exists() and not rebuild:
+        table = pl.read_parquet(path)
+        if set(table.columns) == {source, *cols}:
+            return table
+    table = (
+        scan_thor(cfg)
+        .select(pl.col(source).cast(pl.String), *cols)
+        .group_by(source)
+        .agg([pl.col(c).drop_nulls().mode().sort().first().alias(c) for c in cols])
+        .sort(source, nulls_last=False)
+        .collect()
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table.write_parquet(path)
+    return table
+
+
+def with_derived[Frame: (pl.DataFrame, pl.LazyFrame)](df: Frame, cfg: Settings) -> Frame:
+    """Set every derived column from its source column, as the real records have it.
+
+    Whatever the frame held in a derived column is replaced. A source value that no real
+    record has gives nulls.
+    """
+    names = df.collect_schema().names()
+    order = list(names)
+    for source in dict.fromkeys(cfg.synth.derived_columns.values()):
+        if source not in names:
+            continue
+        table = derivation(cfg, source)
+        cols = [c for c in table.columns if c != source]
+        right: Any = table.lazy() if isinstance(df, pl.LazyFrame) else table
+        df = (
+            df.drop([c for c in cols if c in names])
+            .with_columns(pl.col(source).cast(pl.String))
+            .join(right, on=source, how="left", nulls_equal=True, maintain_order="left")
+        )
+        order += [c for c in cols if c not in order]
+    return df.select(order)
+
+
 # --------------------------------------------------------------------------- generator API
 class SynthGenerator(Protocol):
     """What the fill stage needs from a generator (MOSTLY AI here, a stub in the tests)."""
@@ -194,11 +256,20 @@ class MostlyGenerator:
         return str(self.generator.id)
 
     def _generate(
-        self, size: int | None = None, seed: pl.DataFrame | None = None, impute: Sequence[str] = ()
+        self,
+        size: int | None = None,
+        seed: pl.DataFrame | None = None,
+        impute: Sequence[str] = (),
+        temperature: float | None = None,
+        top_p: float | None = None,
     ) -> pl.DataFrame:
         from mostlyai.sdk.domain import ProgressStatus
 
         conf: dict[str, Any] = {"enable_data_report": False}
+        if temperature is not None:  # default 1.0: the distribution the model learned
+            conf["sampling_temperature"] = float(temperature)
+        if top_p is not None:
+            conf["sampling_top_p"] = float(top_p)
         if size is not None:
             conf["sample_size"] = int(size)
         if impute:
@@ -217,8 +288,10 @@ class MostlyGenerator:
             sd.delete()  # local datasets accumulate in synth.local_dir otherwise
         return pl.from_pandas(df)
 
-    def sample(self, size: int) -> pl.DataFrame:
-        return self._generate(size=size)
+    def sample(
+        self, size: int, temperature: float | None = None, top_p: float | None = None
+    ) -> pl.DataFrame:
+        return self._generate(size=size, temperature=temperature, top_p=top_p)
 
     def conditional(self, seed: pl.DataFrame, impute: Sequence[str] = ()) -> pl.DataFrame:
         if seed.height == 0:
@@ -227,6 +300,79 @@ class MostlyGenerator:
         if out.height != seed.height:
             raise RuntimeError(f"seeded generation returned {out.height} rows for {seed.height}")
         return out
+
+
+class DerivingGenerator:
+    """A generator seen through the model frame: derived columns are looked up, not generated.
+
+    The wrapped generator knows only `generator_columns`. A request to impute a derived
+    column becomes a request to impute its source, derived columns are taken out of the seed,
+    and the derived values of the result come from `with_derived`.
+    """
+
+    def __init__(self, inner: SynthGenerator, cfg: Settings) -> None:
+        self.inner, self.cfg = inner, cfg
+
+    def __getattr__(self, name: str) -> Any:  # e.g. the generator id
+        return getattr(self.inner, name)
+
+    def sample(self, size: int, **settings: Any) -> pl.DataFrame:
+        """``settings``: sampling settings of the wrapped generator (temperature, top_p)."""
+        return with_derived(self.inner.sample(size, **settings), self.cfg)
+
+    def conditional(self, seed: pl.DataFrame, impute: Sequence[str] = ()) -> pl.DataFrame:
+        derived = self.cfg.synth.derived_columns
+        for col, source in derived.items():
+            if col in seed.columns and source not in seed.columns:
+                raise ValueError(
+                    f"{col} is derived from {source} and cannot be seeded: seed {source} instead"
+                )
+        inner_seed = seed.drop([c for c in derived if c in seed.columns])
+        cols = list(dict.fromkeys(derived.get(c, c) for c in impute))
+        return with_derived(self.inner.conditional(inner_seed, impute=cols), self.cfg)
+
+
+def draw_many(
+    gen: SynthGenerator,
+    seed: pl.DataFrame,
+    impute: Sequence[str],
+    draws: int,
+    chunk_rows: int = 250_000,
+) -> pl.DataFrame:
+    """``draws`` independent generations of every seed row: one row per (`SOURCE_ID`, `DRAW`).
+
+    The seed is repeated ``draws`` times with the draw number in `DRAW` and generated in calls
+    of at most ``chunk_rows`` rows. `SOURCE_ID` must be unique in the seed. Every pair has to
+    come back exactly once, whatever order the generator returns the rows in.
+    """
+    if seed[SOURCE_ID].n_unique() != seed.height:
+        raise ValueError(f"draw_many: {SOURCE_ID} must be unique in the seed")
+    per_call = max(1, chunk_rows // draws)
+    out = []
+    for start in range(0, seed.height, per_call):
+        part = seed.slice(start, per_call)
+        rep = pl.concat([part.with_columns(pl.lit(j, pl.Int32).alias(DRAW)) for j in range(draws)])
+        res = gen.conditional(rep, impute=impute).with_columns(
+            pl.col(SOURCE_ID).cast(seed.schema[SOURCE_ID]), pl.col(DRAW).cast(pl.Int32)
+        )
+        keys = res.select(SOURCE_ID, DRAW)
+        lost = rep.select(SOURCE_ID, DRAW).join(keys, on=[SOURCE_ID, DRAW], how="anti").height
+        if res.height != rep.height or keys.is_duplicated().any() or lost:
+            raise RuntimeError(
+                f"seeded generation returned {res.height:,} rows for {rep.height:,} seeds "
+                f"({lost:,} seed rows without a result)"
+            )
+        out.append(res)
+    if not out:
+        return seed.with_columns(pl.lit(0, pl.Int32).alias(DRAW))
+    return pl.concat(out, how="vertical_relaxed")
+
+
+def deriving(gen: SynthGenerator, cfg: Settings) -> SynthGenerator:
+    """``gen`` behind `DerivingGenerator` (unchanged when it already is, or nothing is derived)."""
+    if isinstance(gen, DerivingGenerator) or not cfg.synth.derived_columns:
+        return gen
+    return DerivingGenerator(gen, cfg)
 
 
 def _loopback_only() -> int | None:
@@ -276,7 +422,7 @@ def train_generator(cfg: Settings, mostly: Any, train_mf: pl.DataFrame, quiet: b
         "tables": [
             {
                 "name": TABLE,
-                "data": train_mf.to_pandas(),
+                "data": train_mf.select(generator_columns(cfg)).to_pandas(),
                 "columns": encodings(cfg),
                 "tabular_model_configuration": {
                     "model": s.model,
@@ -297,7 +443,7 @@ def train_generator(cfg: Settings, mostly: Any, train_mf: pl.DataFrame, quiet: b
     return g
 
 
-def load_generator(cfg: Settings, quiet: bool = False) -> MostlyGenerator:
+def load_generator(cfg: Settings, quiet: bool = False) -> SynthGenerator:
     """Reconnect to the generator trained by ``thor synth`` (import the zip if needed)."""
     d = cfg.paths.synth_dir
     require(d / "generator.zip", "Run `thor synth` first.")
@@ -309,7 +455,7 @@ def load_generator(cfg: Settings, quiet: bool = False) -> MostlyGenerator:
         logger.info("generator not found in the local MOSTLY AI home, importing generator.zip")
         g = mostly.generators.import_from_file(d / "generator.zip")
         write_json({**meta, "id": g.id}, d / "generator.json")
-    return MostlyGenerator(mostly, g, quiet)
+    return deriving(MostlyGenerator(mostly, g, quiet), cfg)
 
 
 # --------------------------------------------------------------------------- evaluation
@@ -361,12 +507,16 @@ def qa_frame(mf: pl.DataFrame) -> pd.DataFrame:
 
 
 def run_qa(
-    cfg: Settings, syn_mf: pl.DataFrame, trn_mf: pl.DataFrame, hol_mf: pl.DataFrame
+    cfg: Settings,
+    syn_mf: pl.DataFrame,
+    trn_mf: pl.DataFrame,
+    hol_mf: pl.DataFrame,
+    path: Path | None = None,
 ) -> dict[str, Any]:
     from mostlyai import qa
 
     q = cfg.synth.qa
-    path = cfg.paths.reports_dir / "synthetic_qa.html"
+    path = path or cfg.paths.reports_dir / "synthetic_qa.html"
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         _, metrics = qa.report(
@@ -526,6 +676,7 @@ def outputs(cfg: Settings) -> list[Path]:
         d / "holdout.parquet",
         d / "synthetic.parquet",
         d / "generator.zip",
+        *[derivation_path(cfg, s) for s in dict.fromkeys(cfg.synth.derived_columns.values())],
         cfg.paths.tables_dir / "synth_summary.json",
     ]
 
@@ -534,13 +685,43 @@ def make_split(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Stratified sample -> random train / holdout split, written to ``synth_dir``."""
     s, d = cfg.synth, cfg.paths.synth_dir
     d.mkdir(parents=True, exist_ok=True)
-    sample = stratified_sample(cfg, s.sample_size, columns=source_columns(cfg), seed=cfg.seed + 21)
+    held = [y * 100 + m for y, m in s.backtest_months()]
+    ym = pl.col("year").cast(pl.Int32) * 100 + pl.col("month").cast(pl.Int32)
+    sample = stratified_sample(
+        cfg,
+        s.sample_size,
+        columns=source_columns(cfg),
+        where=~ym.is_in(held) if held else None,  # the generator never sees these months
+        seed=cfg.seed + 21,
+    )
     sample = sample.sample(fraction=1.0, shuffle=True, seed=cfg.seed)
     n_hol = round(sample.height * s.holdout_frac)
     holdout, train = sample.head(n_hol), sample.slice(n_hol)
     train.write_parquet(d / "train.parquet")
     holdout.write_parquet(d / "holdout.parquet")
+    for source in dict.fromkeys(s.derived_columns.values()):
+        derivation(cfg, source, rebuild=True)
     return train, holdout
+
+
+def train_key(cfg: Settings) -> str:
+    """What the generator and its samples depend on: the synth settings and the ingested data."""
+    return f"{cfg.section_hash('synth')}:{read_marker(cfg, 'ingest').get('run_id')}"
+
+
+def reusable(cfg: Settings) -> dict[str, Any] | None:
+    """The last run's marker and summary, if its generator and samples are still current.
+
+    That is the case when only the classifier settings or the `thor ml` model changed: TSTR
+    is then redone on the saved samples, without training or generating again.
+    """
+    meta = read_marker(cfg, STAGE)
+    if not meta.get("complete") or meta.get("train_key") != train_key(cfg):
+        return None
+    if not all(path.exists() for path in outputs(cfg)):
+        return None
+    summary = json.loads((cfg.paths.tables_dir / "synth_summary.json").read_text(encoding="utf-8"))
+    return {"run_id": meta.get("run_id"), "summary": summary}
 
 
 def run(cfg: Settings, force: bool = False, quiet: bool = False) -> None:
@@ -553,19 +734,41 @@ def run(cfg: Settings, force: bool = False, quiet: bool = False) -> None:
     if unknown:
         raise ValueError(f"synth columns not in the processed data: {unknown}")
 
-    train, holdout = make_split(cfg)
-    trn_mf, hol_mf = to_model_frame(train, cfg), to_model_frame(holdout, cfg)
-    logger.info(f"synth: {train.height:,} training / {holdout.height:,} holdout rows")
-
-    mostly = connect(cfg, quiet)
-    with timed("MOSTLY AI training (local)") as t_train:
-        g = train_generator(cfg, mostly, trn_mf, quiet)
-    g.export_to_file(d / "generator.zip")
-    write_json({"id": g.id, "name": s.generator_name}, d / "generator.json")
-    gen = MostlyGenerator(mostly, g, quiet)
-    with timed(f"generating {train.height:,} rows") as t_gen:
-        syn_mf = gen.sample(train.height)
-    syn_mf.write_parquet(d / "synthetic.parquet")
+    prev = None if force else reusable(cfg)
+    if prev is not None:
+        logger.info("synth: generator and samples are current; redoing TSTR and the report only")
+        last = prev["summary"]
+        train = pl.read_parquet(d / "train.parquet")
+        holdout = pl.read_parquet(d / "holdout.parquet")
+        syn_mf = pl.read_parquet(d / "synthetic.parquet")
+        generator_id = last["generator_id"]
+        seconds = {k: last[k] for k in ("training_seconds", "generation_seconds")}
+        qa_metrics: dict[str, Any] = last.get("qa", {})
+    else:
+        train, holdout = make_split(cfg)
+        trn_mf, hol_mf = to_model_frame(train, cfg), to_model_frame(holdout, cfg)
+        logger.info(f"synth: {train.height:,} training / {holdout.height:,} holdout rows")
+        mostly = connect(cfg, quiet)
+        with timed("MOSTLY AI training (local)") as t_train:
+            g = train_generator(cfg, mostly, trn_mf, quiet)
+        g.export_to_file(d / "generator.zip")
+        write_json({"id": g.id, "name": s.generator_name}, d / "generator.json")
+        gen = deriving(MostlyGenerator(mostly, g, quiet), cfg)
+        with timed(f"generating {train.height:,} rows") as t_gen:
+            syn_mf = gen.sample(train.height)
+        syn_mf.write_parquet(d / "synthetic.parquet")
+        generator_id = g.id
+        seconds = {
+            "training_seconds": round(t_train["seconds"], 1),
+            "generation_seconds": round(t_gen["seconds"], 1),
+        }
+        qa_metrics = {}
+        if s.qa.enabled:
+            with timed("mostlyai-qa report"):
+                learned = generator_columns(cfg)  # a derived column would be scored twice
+                qa_metrics = run_qa(
+                    cfg, syn_mf.select(learned), trn_mf.select(learned), hol_mf.select(learned)
+                )
     syn = from_model_frame(syn_mf, cfg, keep_generated_phase=True)
 
     outside = share_outside_real_months(cfg, syn)
@@ -575,10 +778,6 @@ def run(cfg: Settings, force: bool = False, quiet: bool = False) -> None:
     profile = column_profile(train, syn, cfg)
     write_table(profile, p.tables_dir / "synth_column_profile.csv")
 
-    qa_metrics: dict[str, Any] = {}
-    if s.qa.enabled:
-        with timed("mostlyai-qa report"):
-            qa_metrics = run_qa(cfg, syn_mf, trn_mf, hol_mf)
     with timed("TSTR vs TRTR"):
         tstr_res = tstr(cfg, train, holdout, syn)
     write_json(tstr_res, p.tables_dir / "synth_tstr.json")
@@ -599,14 +798,14 @@ def run(cfg: Settings, force: bool = False, quiet: bool = False) -> None:
     if density is not None:
         figs["density"] = density
     summary = {
-        "generator_id": g.id,
+        "generator_id": generator_id,
         "model": s.model,
         "train_rows": train.height,
         "holdout_rows": holdout.height,
         "synthetic_rows": syn.height,
         "columns": encodings(cfg),
-        "training_seconds": round(t_train["seconds"], 1),
-        "generation_seconds": round(t_gen["seconds"], 1),
+        "derived_columns": dict(s.derived_columns),
+        **seconds,
         "max_training_time_minutes": s.max_training_time,
         "phase_consistency": phase_ok,
         "share_in_months_without_real_records": outside,
@@ -622,9 +821,17 @@ def run(cfg: Settings, force: bool = False, quiet: bool = False) -> None:
     }
     write_json(summary, p.tables_dir / "synth_summary.json")
     write_report(cfg)
-    mark_stage(cfg, STAGE, ["seed", "synth", "ml"], generator_id=g.id)
+    # same generator and samples: keep the run id, so `fill` and `evaluate` stay current
+    mark_stage(
+        cfg,
+        STAGE,
+        outputs(cfg),
+        run_id=prev["run_id"] if prev is not None else None,
+        generator_id=generator_id,
+        train_key=train_key(cfg),
+    )
     logger.info(
-        f"synth done: trained in {t_train['seconds'] / 60:.1f} min, "
+        f"synth done: trained in {seconds['training_seconds'] / 60:.1f} min, "
         f"TSTR/TRTR macro-F1 {tstr_res['macro_f1_ratio']:.2f}, phase consistency {_fmt(phase_ok, True)}"
     )
 
@@ -662,7 +869,15 @@ def report_section(cfg: Settings) -> list[str]:
         "",
         "Modelled columns: "
         + ", ".join(f"`{c['name']}` ({c['model_encoding_type']})" for c in s["columns"])
-        + ".",
+        + "."
+        + (
+            " Never generated, but looked up in the real records from the column they are a "
+            "function of: "
+            + ", ".join(f"`{c}` (from `{src}`)" for c, src in s["derived_columns"].items())
+            + "."
+            if s.get("derived_columns")
+            else ""
+        ),
         "",
         "| Check | Value |",
         "|---|---|",

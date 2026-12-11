@@ -8,6 +8,10 @@ Three modes, each switchable in the config (``fill.<mode>.enabled``) or on the c
     coordinates, ...) go to the generator with every known value. Only the *null* values
     of the target columns are generated. The result is a synthetic **copy** of the record:
     the original row is never modified and is marked ``has_imputed_version``.
+    Each record is generated ``fill.impute.draws`` times. One draw is stored: the first
+    whose coordinate falls in the record's stated country (a record without such a draw
+    gets no coordinate). How far the other draws agree with the stored one is kept per
+    record in ``impute_draws, impute_agreement, impute_spread_km``.
 ``temporal_gap``
     Conditional generation for the months (and month x country cells) that ``thor ingest``
     flagged as under-recorded. The deficit against the rolling median is generated with
@@ -19,7 +23,8 @@ Three modes, each switchable in the config (``fill.<mode>.enabled``) or on the c
 
 The output ``data/processed/thor_filled/`` (Hive ``year=/month=``, zstd) holds every original
 row unchanged, plus the synthetic rows. Both carry the flag columns
-``is_synthetic, fill_mode, filled_columns, source_record_id, has_imputed_version``.
+``is_synthetic, fill_mode, filled_columns, source_record_id, has_imputed_version`` and the
+three ``impute_*`` columns (null except on imputed copies).
 Use :func:`thor_synth.io.view` (or ``thor describe --view ...``) to select ``real``,
 ``augmented`` or ``synthetic`` rows.
 """
@@ -40,6 +45,7 @@ from loguru import logger
 
 from thor_synth import plotting
 from thor_synth.config import Settings
+from thor_synth.geo import Masks, boundary_file, country_masks, country_status, haversine_km_expr
 from thor_synth.ingest import valid_coord_expr
 from thor_synth.io import (
     ID_COL,
@@ -57,9 +63,13 @@ from thor_synth.io import (
 )
 from thor_synth.synth import (
     DATE_PARTS,
+    DRAW,
     LATLON,
     SOURCE_ID,
     SynthGenerator,
+    derivation,
+    deriving,
+    draw_many,
     from_model_frame,
     load_generator,
     model_columns,
@@ -77,8 +87,18 @@ FLAG_DTYPES: dict[str, pl.DataType] = {
     "filled_columns": pl.String(),
     "source_record_id": pl.Int64(),
     "has_imputed_version": pl.Boolean(),
+    "impute_draws": pl.Int16(),
+    "impute_agreement": pl.Float32(),
+    "impute_spread_km": pl.Float32(),
 }
+DRAW_FLAGS = ("impute_draws", "impute_agreement", "impute_spread_km")  # imputed copies only
+COUNTRY = "TGTCOUNTRY"  # the stated country a generated coordinate is tested against
 GAP_KEY = "__GAP"
+CAUSES = {  # ingest.gaps: why a flagged month is short
+    "documented_loss": "a primary source reports the records as lost",
+    "statistical": "far below the neighbouring months",
+    "out_of_coverage": "before the record starts",
+}
 DERIVED = {"campaign_phase", "is_valid_coord", "year", "month"}  # recomputed, never generated
 
 
@@ -98,14 +118,36 @@ def generated_columns(cfg: Settings, seeded: set[str]) -> str:
     return ",".join(dict.fromkeys(cols))
 
 
-def _flags(mode: str, filled: pl.Expr | str, source: pl.Expr | None = None) -> list[pl.Expr]:
+def _flags(
+    mode: str, filled: pl.Expr | str, source: pl.Expr | None = None, draws: bool = False
+) -> list[pl.Expr]:
+    """The flag columns of synthetic rows. ``draws``: the frame holds the `DRAW_FLAGS` values."""
     return [
         pl.lit(True).alias("is_synthetic"),
         pl.lit(mode).alias("fill_mode"),
         (filled if isinstance(filled, pl.Expr) else pl.lit(filled)).alias("filled_columns"),
         (source if source is not None else pl.lit(None, pl.Int64)).alias("source_record_id"),
         pl.lit(False).alias("has_imputed_version"),
+        *[
+            (pl.col(c).cast(FLAG_DTYPES[c]) if draws else pl.lit(None, FLAG_DTYPES[c])).alias(c)
+            for c in DRAW_FLAGS
+        ],
     ]
+
+
+def with_dependants(cfg: Settings, cols: Sequence[str]) -> list[str]:
+    """``cols`` plus the columns that must change with them.
+
+    A derived column brings its source, and a source brings every column derived from it:
+    an imputed weapon type always comes with its class and unit weight.
+    """
+    derived = cfg.synth.derived_columns
+    out = list(cols)
+    for c in cols:
+        source = derived.get(c, c)
+        out += [source] if source != c else []
+        out += [d for d, s in derived.items() if s == source]
+    return list(dict.fromkeys(out))
 
 
 def _trained_values(cfg: Settings, col: str) -> set[str]:
@@ -113,6 +155,136 @@ def _trained_values(cfg: Settings, col: str) -> set[str]:
     if not path.exists():
         return set()
     return set(pl.read_parquet(path, columns=[col])[col].drop_nulls().cast(pl.String).to_list())
+
+
+# --------------------------------------------------------------------------- draws
+def country_test(cfg: Settings) -> tuple[Masks | None, str]:
+    """Country masks for testing generated coordinates, or None and why there is no test."""
+    b = cfg.quality.boundaries
+    if not cfg.fill.impute.country_check:
+        return None, "switched off (fill.impute.country_check)"
+    if not b.enabled or not b.countries:
+        return None, "quality.boundaries is disabled"
+    path = boundary_file(cfg)
+    if path is None:
+        return None, "boundary file unavailable (offline?)"
+    with timed("country boundaries for the imputed coordinates"):
+        return country_masks(cfg, path), ""
+
+
+def in_stated_country(
+    cfg: Settings, masks: Masks, latlon: pl.Series, country: pl.Series
+) -> pl.Series:
+    """Is each 'lat,lon' text inside its stated country (`geo.country_status`)?
+
+    Null where the country cannot be tested: it is missing, or not one of
+    `quality.boundaries.countries`. A missing or unreadable coordinate is outside.
+    """
+    df = pl.DataFrame({"ll": latlon.cast(pl.String), "c": country.cast(pl.String)}).with_row_index(
+        "i"
+    )
+    sub = df.filter(pl.col("c").is_in(list(cfg.quality.boundaries.countries)))
+    if sub.height == 0:
+        return pl.Series("in_country", [None] * df.height, dtype=pl.Boolean)
+    lat, lon = split_latlon("ll")
+    xy = sub.select(lat.alias("lat"), lon.alias("lon"))
+    _, _, outcome = country_status(
+        cfg, masks, xy["lat"].to_numpy(), xy["lon"].to_numpy(), sub["c"].to_numpy()
+    )
+    ok = pl.DataFrame({"i": sub["i"], "in_country": pl.Series(outcome == "consistent")})
+    return df.join(ok, on="i", how="left", maintain_order="left")["in_country"]
+
+
+def judge_draws(
+    cfg: Settings, draws: pl.DataFrame, cols: Sequence[str], masks: Masks | None
+) -> pl.DataFrame:
+    """Mark the draws that may be stored and pick one per record.
+
+    ``draws`` has one row per (`SOURCE_ID`, `DRAW`). For each of ``cols`` it holds the
+    generated value ``__gen_<col>`` and ``__null_<col>`` (is the record's own value missing,
+    so that the generated one would be used?). The stated country is in ``__country`` when
+    coordinates are to be tested.
+
+    Added columns: ``__tested`` (the coordinate is needed and its country can be tested),
+    ``__ok`` (the draw may be stored), ``__any`` (some draw of the record may be stored),
+    ``__pick`` (the stored draw: the first that may be stored) and ``__acc`` (the draw counts
+    for the record). When no draw of a record passes, its coordinate stays missing, so
+    every draw counts and the first is stored for the other columns.
+    """
+    if masks is not None and LATLON in cols and "__country" in draws.columns:
+        inside = in_stated_country(cfg, masks, draws[f"__gen_{LATLON}"], draws["__country"])
+        d = (
+            draws.with_columns(inside.alias("__inside"))
+            .with_columns(
+                (pl.col(f"__null_{LATLON}") & pl.col("__inside").is_not_null()).alias("__tested")
+            )
+            .with_columns((~pl.col("__tested") | pl.col("__inside")).alias("__ok"))
+            .drop("__inside")
+        )
+    else:
+        d = draws.with_columns(pl.lit(False).alias("__tested"), pl.lit(True).alias("__ok"))
+    first = pl.when(pl.col("__ok")).then(pl.col(DRAW)).min().over(SOURCE_ID)
+    return d.with_columns(
+        pl.col("__ok").any().over(SOURCE_ID).alias("__any"), first.fill_null(0).alias("__pick")
+    ).with_columns((pl.col("__ok") | ~pl.col("__any")).alias("__acc"))
+
+
+def summarise_draws(cfg: Settings, judged: pl.DataFrame, cols: Sequence[str]) -> pl.DataFrame:
+    """One row per record: the stored draw, and how the record's other draws compare with it.
+
+    Input: `judge_draws`. Output per `SOURCE_ID`: ``__gen_<col>`` of the stored draw,
+    ``__null_<col>`` (false for a coordinate that no draw could supply), ``__tested``,
+    ``__first_ok`` (the first draw passed) and ``__any``, plus
+
+    ``impute_draws``      draws that count for the record
+    ``impute_agreement``  share of the other draws with the same value as the stored one in
+                          every categorical column that was generated for the record (a
+                          derived column follows its source, so it adds nothing); null when
+                          no such column was missing or there is no other draw
+    ``impute_spread_km``  median distance from the stored coordinate to the other draws';
+                          null unless the coordinate was generated
+    """
+    derived, numeric = cfg.synth.derived_columns, set(cfg.synth.numeric_columns)
+    cats = [c for c in cols if c not in derived and c not in numeric and c != LATLON]
+    stored = judged.filter(pl.col(DRAW) == pl.col("__pick")).select(
+        SOURCE_ID, *[pl.col(f"__gen_{c}").alias(f"__st_{c}") for c in cols]
+    )
+    d = judged.join(stored, on=SOURCE_ID)
+    other = pl.col("__acc") & (pl.col(DRAW) != pl.col("__pick"))
+    same = pl.all_horizontal(
+        pl.lit(True),
+        *[
+            ~pl.col(f"__null_{c}") | pl.col(f"__gen_{c}").eq_missing(pl.col(f"__st_{c}"))
+            for c in cats
+        ],
+    )
+    aggs = [
+        pl.col("__acc").sum().alias("impute_draws"),
+        other.sum().alias("__others"),
+        (other & same).sum().alias("__agree"),
+        pl.col("__any").first(),
+        pl.col("__tested").any(),
+        (pl.col("__ok") & (pl.col(DRAW) == 0)).any().alias("__first_ok"),
+        *[pl.col(f"__null_{c}").first() for c in cols],
+        *[pl.col(f"__st_{c}").first().alias(f"__gen_{c}") for c in cols],
+    ]
+    if LATLON in cols:
+        dist = haversine_km_expr(*split_latlon(f"__st_{LATLON}"), *split_latlon(f"__gen_{LATLON}"))
+        aggs.append(dist.filter(other).median().alias("__spread"))
+    out = d.group_by(SOURCE_ID, maintain_order=True).agg(aggs)
+    any_cat = pl.any_horizontal(pl.lit(False), *[pl.col(f"__null_{c}") for c in cats])
+    spread: pl.Expr = pl.lit(None, pl.Float64)
+    if LATLON in cols:
+        out = out.with_columns(
+            (pl.col(f"__null_{LATLON}") & pl.col("__any")).alias(f"__null_{LATLON}")
+        )
+        spread = pl.when(pl.col(f"__null_{LATLON}")).then(pl.col("__spread"))
+    return out.with_columns(
+        pl.when(any_cat & (pl.col("__others") > 0))
+        .then(pl.col("__agree") / pl.col("__others"))
+        .alias("impute_agreement"),
+        spread.alias("impute_spread_km"),
+    ).drop(["__others", "__agree"] + (["__spread"] if LATLON in cols else []))
 
 
 # --------------------------------------------------------------------------- (a) imputation
@@ -157,17 +329,39 @@ def impute(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, list[dict[
     src = (scan_thor(cfg).filter(pl.col(ID_COL).is_in(by_rec[ID_COL].implode())).collect()).join(
         by_rec, on=ID_COL
     )
-    cols_of = {t.name: t.columns for t in fc.targets}
-    out = []
+    cols_of = {t.name: with_dependants(cfg, t.columns) for t in fc.targets}
+    derived = cfg.synth.derived_columns
+    masks, no_test = None, "no coordinate target"
+    if any(LATLON in cols for cols in cols_of.values()):
+        masks, no_test = country_test(cfg)
+        if masks is None:
+            logger.warning(
+                f"impute: imputed coordinates are not tested against the country: {no_test}"
+            )
+    out, judged = [], []
     for (combo,), grp in src.group_by("target", maintain_order=True):
         cols = list(dict.fromkeys(c for n in str(combo).split("+") for c in cols_of[n]))
         seed = to_model_frame(grp, cfg, keep=[pl.col(ID_COL).alias(SOURCE_ID)])
-        mask = seed.select(SOURCE_ID, *[pl.col(c).is_null().alias(f"__null_{c}") for c in cols])
-        with timed(f"imputing {cols} for {grp.height:,} records"):
-            res = gen.conditional(seed, impute=cols)
-        res = res.select(SOURCE_ID, *[pl.col(c).alias(f"__gen_{c}") for c in cols])
-        rows = grp.drop("target").join(res, left_on=ID_COL, right_on=SOURCE_ID)
-        rows = rows.join(mask, left_on=ID_COL, right_on=SOURCE_ID)
+        # a derived column is replaced where its source is missing, whatever it holds itself
+        # (the unit weight is 0, not null, on every record without a weapon type)
+        mask = seed.select(
+            SOURCE_ID,
+            *[pl.col(derived.get(c, c)).is_null().alias(f"__null_{c}") for c in cols],
+        )
+        with timed(f"imputing {cols} for {grp.height:,} records, {fc.draws} draws each"):
+            res = draw_many(gen, seed, cols, fc.draws, fc.chunk_rows)
+        draws = res.select(SOURCE_ID, DRAW, *[pl.col(c).alias(f"__gen_{c}") for c in cols]).join(
+            mask, on=SOURCE_ID
+        )
+        if COUNTRY in grp.columns:
+            stated = grp.select(
+                pl.col(ID_COL).alias(SOURCE_ID), pl.col(COUNTRY).cast(pl.String).alias("__country")
+            )
+            draws = draws.join(stated, on=SOURCE_ID)
+        best = summarise_draws(cfg, judge_draws(cfg, draws, cols, masks), cols)
+        judged.append(best.select(SOURCE_ID, "__tested", "__first_ok", "__any"))
+        helpers = [c for c in best.columns if c.startswith("__")]
+        rows = grp.drop("target").join(best, left_on=ID_COL, right_on=SOURCE_ID)
         repl, filled = [], []
         for c in cols:
             isnull = pl.col(f"__null_{c}")
@@ -194,16 +388,39 @@ def impute(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, list[dict[
                 valid_coord_expr(cfg).alias("is_valid_coord"),
                 pl.concat_str(filled, separator=",", ignore_nulls=True).alias("__filled"),
             )
-            .filter(pl.col("__filled") != "")  # nothing was missing: no copy needed
-            .with_columns(_flags("impute", pl.col("__filled"), pl.col(ID_COL)))
-            .drop([c for c in rows.columns if c.startswith(("__gen_", "__null_"))] + ["__filled"])
+            .filter(pl.col("__filled") != "")  # nothing was missing or usable: no copy
+            .with_columns(_flags("impute", pl.col("__filled"), pl.col(ID_COL), draws=True))
+            .drop([c for c in helpers if c != SOURCE_ID] + ["__filled"])
         )
         out.append(rows)
     rows = pl.concat(out, how="diagonal_relaxed")
+    tested = pl.concat(judged).filter(pl.col("__tested"))
     for st in stats:  # per-target outcome
         ids = allp.filter(pl.col("target") == st["target"])[ID_COL]
         sub = rows.filter(pl.col("source_record_id").is_in(ids.implode()))
         st["imputed_copies"] = sub.height
+        st["draws"] = fc.draws
+        # a record of two targets has both measures: report each under the target it belongs to
+        own = cols_of[st["target"]]
+        numeric = set(cfg.synth.numeric_columns)
+        categorical = [c for c in own if c not in derived and c not in numeric and c != LATLON]
+        agree, spread = sub["impute_agreement"].drop_nulls(), sub["impute_spread_km"].drop_nulls()
+        if categorical and agree.len():
+            st["mean_agreement"] = round(float(agree.mean()), 4)  # type: ignore[arg-type]
+        if LATLON in own and spread.len():
+            st["median_spread_km"] = round(float(spread.median()), 2)  # type: ignore[arg-type]
+        if LATLON in own:
+            t = tested.filter(pl.col(SOURCE_ID).is_in(ids.implode()))
+            st["country_check"] = (
+                {"skipped": no_test}
+                if masks is None
+                else {
+                    "records_tested": t.height,
+                    "first_draw_in_country": int(t["__first_ok"].sum()),
+                    "stored_in_country": int(t["__any"].sum()),
+                    "left_without_coordinate": t.height - int(t["__any"].sum()),
+                }
+            )
         cols = []
         for c in st["columns"]:
             cols += [ic.lat_column, ic.lon_column] if c == LATLON else [c]
@@ -216,12 +433,28 @@ def impute(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, list[dict[
 
 
 # --------------------------------------------------------------------------- (b) temporal gaps
-def gap_plan(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Seed allocation per (year, month, country) and the month-level gap summary."""
+def gap_plan(
+    cfg: Settings, coverage: pl.DataFrame | None = None
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Seed allocation per (year, month, country), the gap summary, and the gaps left alone.
+
+    A gap whose month lies before the record starts (cause ``out_of_coverage``) is reported
+    but not filled, unless `ingest.gaps.fill_out_of_coverage` is set: generating records
+    there would extend the record backwards, not repair it. ``coverage``: the coverage table
+    of `ingest.detect_gaps` to plan from (default: the one of the store as it is).
+    """
     from thor_synth.ingest import detect_gaps
 
     levels = cfg.fill.temporal.levels
-    coverage, _ = detect_gaps(cfg)
+    if coverage is None:
+        coverage, _ = detect_gaps(cfg)
+    outside = (pl.col("cause") == "out_of_coverage").fill_null(False)
+    if cfg.ingest.gaps.fill_out_of_coverage:
+        outside = pl.lit(False)
+    left_alone = coverage.filter(
+        pl.col("flagged") & outside & pl.col("level").is_in(levels)
+    ).select("level", "group_value", "year", "month", "observed", "expected", "deficit", "cause")
+    coverage = coverage.with_columns((pl.col("flagged") & ~outside).alias("flagged"))
     month = coverage.filter(pl.col("level") == "month")
     cells = coverage.filter(pl.col("level") == "month_country")
     plan: list[dict[str, Any]] = []
@@ -247,6 +480,7 @@ def gap_plan(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
                             "month": m,
                             "TGTCOUNTRY": cr["group_value"],
                             "deficit": r["deficit"] * cr["d"] / tot,
+                            "cause": r["cause"],
                         }
                     )
             else:
@@ -258,6 +492,7 @@ def gap_plan(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
                         "month": m,
                         "TGTCOUNTRY": None,
                         "deficit": float(r["deficit"]),
+                        "cause": r["cause"],
                     }
                 )
     if "month_country" in levels:
@@ -273,6 +508,7 @@ def gap_plan(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
                     "month": m,
                     "TGTCOUNTRY": r["group_value"],
                     "deficit": float(r["deficit"]),
+                    "cause": r["cause"],
                 }
             )
     schema = {
@@ -282,12 +518,14 @@ def gap_plan(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
         "month": pl.Int64,
         "TGTCOUNTRY": pl.String,
         "deficit": pl.Float64,
+        "cause": pl.String,
     }
     plan_df = pl.DataFrame(plan, schema=schema)
     # month-level summary for the "expected vs generated" table
     keys = plan_df.select(
         "gap",
         "level",
+        "cause",
         "year",
         "month",
         pl.when(pl.col("level") == "month_country").then(pl.col("TGTCOUNTRY")).alias("TGTCOUNTRY"),
@@ -305,28 +543,25 @@ def gap_plan(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
         ],
         how="diagonal_relaxed",
     ).sort("year", "month", "gap")
-    return plan_df, summary
+    return plan_df, summary, left_alone
 
 
 def temporal(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, dict[str, Any]]:
-    plan, summary = gap_plan(cfg)
-    if plan.height == 0:
-        logger.info("temporal_gap: no flagged gaps")
-        return pl.DataFrame(), {"gaps": [], "scale": 1.0}
-    known = _trained_values(cfg, "TGTCOUNTRY")
-    if known:  # never seed a category the generator has not seen
-        unseen = plan.filter(
-            pl.col("TGTCOUNTRY").is_not_null() & ~pl.col("TGTCOUNTRY").is_in(known)
+    plan, summary, left_alone = gap_plan(cfg)
+    not_filled = {
+        "not_filled": left_alone.to_dicts(),
+        "coverage_start": str(cfg.ingest.gaps.coverage_start or ""),
+        "coverage_source": cfg.ingest.gaps.coverage_source,
+    }
+    if left_alone.height:
+        logger.info(
+            f"temporal_gap: {left_alone.height} flagged gaps before the record starts "
+            f"({cfg.ingest.gaps.coverage_start}) are reported, not filled"
         )
-        if unseen.height:
-            logger.warning(
-                f"temporal_gap: countries unseen in training, seeded without country: {unseen['TGTCOUNTRY'].unique().to_list()}"
-            )
-            plan = plan.with_columns(
-                pl.when(pl.col("TGTCOUNTRY").is_in(known))
-                .then(pl.col("TGTCOUNTRY"))
-                .alias("TGTCOUNTRY")
-            )
+    if plan.height == 0:
+        logger.info("temporal_gap: no flagged gaps to fill")
+        return pl.DataFrame(), {"gaps": [], "scale": 1.0, **not_filled}
+    plan = seedable(cfg, plan)
     total = float(plan["deficit"].sum())
     scale = min(1.0, cfg.fill.temporal.max_rows / total) if total > 0 else 1.0
     if scale < 1:
@@ -334,6 +569,53 @@ def temporal(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, dict[str
             f"temporal_gap: deficit {total:,.0f} > fill.temporal.max_rows; scaling by {scale:.3f}"
         )
     plan = plan.with_columns((pl.col("deficit") * scale).round(0).cast(pl.Int64).alias("n"))
+    rows = generate_gaps(cfg, gen, plan)
+    gen_counts = rows.group_by(GAP_KEY).len().rename({GAP_KEY: "gap", "len": "generated"})
+    planned = plan.group_by("gap").agg(
+        pl.col("deficit").sum().round(0).cast(pl.Int64), pl.col("n").sum().alias("planned")
+    )
+    summary = (
+        summary.join(planned, on="gap", how="left")
+        .join(gen_counts, on="gap", how="left")
+        .with_columns(pl.col("generated").fill_null(0))
+        .with_columns(
+            (pl.col("observed") + pl.col("generated")).alias("observed_plus_generated"),
+            ((pl.col("observed") + pl.col("generated")) / pl.col("expected"))
+            .round(3)
+            .alias("ratio_after"),
+        )
+    )
+    write_table(plan, cfg.paths.tables_dir / "fill_gap_plan.csv")
+    write_table(summary, cfg.paths.tables_dir / "fill_gap_summary.csv")
+    return rows.drop(GAP_KEY), {
+        "scale": scale,
+        "planned": int(plan["n"].sum()),
+        "generated": rows.height,
+        **not_filled,
+    }
+
+
+def seedable(cfg: Settings, plan: pl.DataFrame) -> pl.DataFrame:
+    """The plan with only countries the generator has seen (others are seeded without one)."""
+    known = _trained_values(cfg, "TGTCOUNTRY")
+    if not known:
+        return plan
+    unseen = plan.filter(pl.col("TGTCOUNTRY").is_not_null() & ~pl.col("TGTCOUNTRY").is_in(known))
+    if unseen.height:
+        logger.warning(
+            f"temporal_gap: countries unseen in training, seeded without country: {unseen['TGTCOUNTRY'].unique().to_list()}"
+        )
+    return plan.with_columns(
+        pl.when(pl.col("TGTCOUNTRY").is_in(known)).then(pl.col("TGTCOUNTRY")).alias("TGTCOUNTRY")
+    )
+
+
+def generate_gaps(cfg: Settings, gen: SynthGenerator, plan: pl.DataFrame) -> pl.DataFrame:
+    """Generate ``n`` records for each row of a gap plan, in the processed schema.
+
+    Year, month and day are seeded (the days spread evenly over the month), and the target
+    country where the plan names one. Every row keeps the label of its gap in `GAP_KEY`.
+    """
     rng = np.random.default_rng(cfg.seed + 41)
     seeds: dict[bool, list[pl.DataFrame]] = {True: [], False: []}
     for r in plan.filter(pl.col("n") > 0).iter_rows(named=True):
@@ -362,29 +644,9 @@ def temporal(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, dict[str
             _flags("temporal_gap", generated_columns(cfg, seeded))
         )
         out.append(res)
-    rows = pl.concat(out, how="diagonal_relaxed")
-    gen_counts = rows.group_by(GAP_KEY).len().rename({GAP_KEY: "gap", "len": "generated"})
-    planned = plan.group_by("gap").agg(
-        pl.col("deficit").sum().round(0).cast(pl.Int64), pl.col("n").sum().alias("planned")
-    )
-    summary = (
-        summary.join(planned, on="gap", how="left")
-        .join(gen_counts, on="gap", how="left")
-        .with_columns(pl.col("generated").fill_null(0))
-        .with_columns(
-            (pl.col("observed") + pl.col("generated")).alias("observed_plus_generated"),
-            ((pl.col("observed") + pl.col("generated")) / pl.col("expected"))
-            .round(3)
-            .alias("ratio_after"),
-        )
-    )
-    write_table(plan, cfg.paths.tables_dir / "fill_gap_plan.csv")
-    write_table(summary, cfg.paths.tables_dir / "fill_gap_summary.csv")
-    return rows.drop(GAP_KEY), {
-        "scale": scale,
-        "planned": int(plan["n"].sum()),
-        "generated": rows.height,
-    }
+    if not out:
+        return pl.DataFrame({GAP_KEY: []}, schema={GAP_KEY: pl.String})
+    return pl.concat(out, how="diagonal_relaxed")
 
 
 # --------------------------------------------------------------------------- (c) rebalancing
@@ -393,6 +655,7 @@ def rebalance(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, dict[st
     col = rb.column
     if col not in model_columns(cfg):
         raise ValueError(f"fill.rebalance.column '{col}' is not a generator column")
+    source = cfg.synth.derived_columns.get(col)  # e.g. the weapon type behind the class
     counts = (
         scan_thor(cfg).filter(pl.col(col).is_not_null()).group_by(col).len().collect().sort("len")
     )
@@ -409,13 +672,17 @@ def rebalance(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, dict[st
         return pl.DataFrame(), {"classes": [], "skipped": skipped}
     scale = min(1.0, rb.max_rows / float(rare["deficit"].sum()))
     rare = rare.with_columns((pl.col("deficit") * scale).round(0).cast(pl.Int64).alias("n"))
-    seed = pl.DataFrame(
-        {col: [c for c, n in zip(rare[col], rare["n"], strict=True) for _ in range(n)]}
-    )
+    if source is None:
+        seed = pl.DataFrame(
+            {col: [c for c, n in zip(rare[col], rare["n"], strict=True) for _ in range(n)]}
+        )
+    else:  # a derived column cannot be seeded: seed its source as the real records have it
+        seed = pl.DataFrame({source: _source_values(cfg, col, source, rare)})
+    seeded = set(with_dependants(cfg, [col]))
     with timed(f"rebalance: generating {seed.height:,} records"):
         res = gen.conditional(seed)
     rows = from_model_frame(res, cfg).with_columns(
-        _flags("rebalance", generated_columns(cfg, {col}))
+        _flags("rebalance", generated_columns(cfg, seeded))
     )
     stats = {
         "column": col,
@@ -426,6 +693,30 @@ def rebalance(cfg: Settings, gen: SynthGenerator) -> tuple[pl.DataFrame, dict[st
         "skipped": skipped,
     }
     return rows, stats
+
+
+def _source_values(cfg: Settings, col: str, source: str, rare: pl.DataFrame) -> list[str]:
+    """For each rare value of ``col``, ``n`` values of its source column drawn as often as
+    the real records of that class have them (only values the generator was trained on)."""
+    known = _trained_values(cfg, source)
+    rng = np.random.default_rng(cfg.seed + 51)
+    out: list[str] = []
+    for value, n in zip(rare[col], rare["n"], strict=True):
+        dist = (
+            scan_thor(cfg)
+            .filter((pl.col(col) == value) & pl.col(source).is_not_null())
+            .group_by(source)
+            .len()
+            .collect()
+            .sort(source)
+        )
+        if known:
+            dist = dist.filter(pl.col(source).cast(pl.String).is_in(known))
+        if dist.height == 0 or n == 0:
+            continue
+        p = dist["len"].to_numpy() / dist["len"].sum()
+        out += [str(v) for v in rng.choice(dist[source].to_numpy(), size=int(n), p=p)]
+    return out
 
 
 def rebalance_effect(cfg: Settings, extra: pl.DataFrame) -> dict[str, Any] | None:
@@ -508,6 +799,7 @@ def write_filled(cfg: Settings, syn: pl.DataFrame) -> dict[str, Any]:
             pl.lit(None, pl.String).alias("filled_columns"),
             pl.lit(None, pl.Int64).alias("source_record_id"),
             pl.col(ID_COL).is_in(ids).alias("has_imputed_version"),
+            *[pl.lit(None, FLAG_DTYPES[c]).alias(c) for c in DRAW_FLAGS],
         )
         s = syn_parts.pop((y, m), None)
         _write(orig if s is None else pl.concat([orig, s]), y, m)
@@ -517,6 +809,36 @@ def write_filled(cfg: Settings, syn: pl.DataFrame) -> dict[str, Any]:
         shutil.rmtree(p.filled_dir)
     tmp.rename(p.filled_dir)
     return {"partitions": len(list_partitions(p.filled_dir))}
+
+
+def derived_mismatches(cfg: Settings, filled: pl.LazyFrame) -> int:
+    """Synthetic rows whose derived columns differ from what their generated source implies.
+
+    Counted where the source column was generated: every gap and rebalance row, and the
+    imputed copies that list the source in `filled_columns` (a copy whose weapon type was
+    recorded keeps the record's own class and weight).
+    """
+    derived, n = cfg.synth.derived_columns, 0
+    tokens = pl.col("filled_columns").str.split(",")
+    for source in dict.fromkeys(derived.values()):
+        cols = [c for c, s in derived.items() if s == source]
+        if not {source, *cols} <= set(filled.collect_schema().names()):
+            continue
+        table = derivation(cfg, source).rename({c: f"__d_{c}" for c in cols})
+        generated = pl.col("fill_mode").is_in(["temporal_gap", "rebalance"]) | tokens.list.contains(
+            source
+        )
+        n += (
+            view(filled, "synthetic")
+            .filter(generated)
+            .select(pl.col(source).cast(pl.String), *cols)
+            .join(table.lazy(), on=source, how="left", nulls_equal=True)
+            .filter(pl.any_horizontal([~pl.col(c).eq_missing(pl.col(f"__d_{c}")) for c in cols]))
+            .select(pl.len())
+            .collect()
+            .item()
+        )
+    return n
 
 
 def check_invariants(cfg: Settings) -> dict[str, Any]:
@@ -542,6 +864,21 @@ def check_invariants(cfg: Settings) -> dict[str, Any]:
         .collect()
         .item()
     )
+    is_copy = (pl.col("fill_mode") == "impute").fill_null(False)
+    has_draw_flags = set(DRAW_FLAGS) <= set(f.collect_schema().names())
+    bad_draws = (
+        f.filter(
+            (is_copy & ~(pl.col("impute_draws") >= 1).fill_null(False))
+            | (~is_copy & pl.any_horizontal([pl.col(c).is_not_null() for c in DRAW_FLAGS]))
+            | ~pl.col("impute_agreement").is_between(0, 1).fill_null(True)
+            | (pl.col("impute_spread_km") < 0).fill_null(False)
+        )
+        .select(pl.len())
+        .collect()
+        .item()
+        if has_draw_flags
+        else -1
+    )
     checks = {
         "original_rows_preserved": n_real == n_orig,
         "one_copy_per_imputed_record": n_has_imp == modes.get("impute", 0),
@@ -550,6 +887,8 @@ def check_invariants(cfg: Settings) -> dict[str, Any]:
         "total_adds_up": n_all == n_real + sum(modes.values()),
         "record_ids_unique": n_ids == n_all,
         "synthetic_rows_fully_flagged": bad_flags == 0,
+        "draw_columns_on_imputed_copies_only": bad_draws == 0,
+        "derived_columns_follow_their_source": derived_mismatches(cfg, f) == 0,
     }
     res = {
         "checks": checks,
@@ -752,7 +1091,7 @@ def run(
     unknown = [m for m in modes if m not in MODES]
     if unknown:
         raise ValueError(f"unknown fill modes {unknown}; choose from {MODES}")
-    gen = generator or load_generator(cfg, quiet)
+    gen = deriving(generator or load_generator(cfg, quiet), cfg)
     p = cfg.paths
     frames: list[pl.DataFrame] = []
     summary: dict[str, Any] = {"modes": modes}
@@ -815,11 +1154,23 @@ def run(
     from thor_synth.synth import write_report
 
     path = write_report(cfg)
-    mark_stage(cfg, STAGE, ["seed", "fill", "synth"])
+    # a store built from some of the enabled modes is not the stage's output: the next plain
+    # `thor fill` (or `thor all`) rebuilds it, and `thor release` refuses to publish it
+    left_out = [m for m in enabled_modes(cfg) if m not in modes]
+    mark_stage(cfg, STAGE, outputs(cfg), complete=not left_out, modes=modes)
     logger.info(f"fill done: {syn.height:,} synthetic rows ({', '.join(modes)}); report {path}")
+    if left_out:
+        logger.warning(
+            f"fill: the store holds only {modes}; {left_out} are enabled but were left out. "
+            "Run `thor fill` without --mode for the full store."
+        )
 
 
 # --------------------------------------------------------------------------- report
+def _opt(v: float | None, spec: str) -> str:
+    return "-" if v is None else format(v, spec)
+
+
 def report_section(cfg: Settings) -> list[str]:
     p = cfg.paths
     path = p.tables_dir / "fill_summary.json"
@@ -871,6 +1222,44 @@ def report_section(cfg: Settings) -> list[str]:
             "Only the null values of the listed columns are generated, conditional on the known ones.",
             "",
         ]
+        k = max((t.get("draws", 1) for t in s["impute"]), default=1)
+        if k > 1:
+            lines += [
+                f"Every record was generated {k} times. One draw is stored, so the imputed values "
+                "keep the spread of the generator. The other draws say how sure it was: "
+                "`impute_agreement` is the share of them with the same categorical values as the "
+                "stored draw, `impute_spread_km` the median distance of their coordinates from the "
+                "stored one.",
+                "",
+                "| Target | Mean agreement | Median spread (km) |",
+                "|---|---|---|",
+                *[
+                    f"| {t['target']} | {_opt(t.get('mean_agreement'), '.2f')} | "
+                    f"{_opt(t.get('median_spread_km'), ',.1f')} |"
+                    for t in s["impute"]
+                ],
+                "",
+            ]
+        for t in s["impute"]:
+            cc = t.get("country_check")
+            if not cc:
+                continue
+            if "skipped" in cc:
+                lines += [
+                    f"`{t['target']}`: the generated coordinates were not tested against the "
+                    f"recorded country ({cc['skipped']}).",
+                    "",
+                ]
+                continue
+            n = cc["records_tested"]
+            lines += [
+                f"`{t['target']}`: a generated coordinate is stored only if it falls in the "
+                f"record's `{COUNTRY}` (same test and tolerance as `thor quality`). Of {n:,} records, "
+                f"the first draw passed for {share_with_count(cc['first_draw_in_country'] / n if n else None, n)}; "
+                f"within {t.get('draws', 1)} draws {cc['stored_in_country']:,} got a coordinate, and "
+                f"{cc['left_without_coordinate']:,} were left without one.",
+                "",
+            ]
     tg = s.get("temporal_gap")
     gs_path = p.tables_dir / "fill_gap_summary.csv"
     if tg and gs_path.exists():
@@ -881,15 +1270,28 @@ def report_section(cfg: Settings) -> list[str]:
             f"Generated {tg.get('generated', 0):,} records for the flagged gaps (scale factor {tg.get('scale', 1):.3f}; "
             "1.0 = the full deficit, smaller when capped by `fill.temporal.max_rows`).",
             "",
-            "| Gap | Observed | Expected | Generated | Observed + generated / expected |",
-            "|---|---|---|---|---|",
+            "| Gap | Why it is short | Observed | Expected | Generated | Observed + generated / expected |",
+            "|---|---|---|---|---|---|",
         ]
         for r in g.iter_rows(named=True):
             lines.append(
-                f"| {r['gap']} | {r['observed'] or 0:,} | {r['expected'] or 0:,.0f} | {r['generated'] or 0:,} | "
+                f"| {r['gap']} | {CAUSES.get(r.get('cause') or '', '')} | {r['observed'] or 0:,} | "
+                f"{r['expected'] or 0:,.0f} | {r['generated'] or 0:,} | "
                 f"{(r['ratio_after'] if r['ratio_after'] is not None else float('nan')):.2f} |"
             )
         lines += [""]
+    if tg and tg.get("not_filled"):
+        months = [r for r in tg["not_filled"] if r["level"] == "month"]
+        cells = len(tg["not_filled"]) - len(months)
+        lines += [
+            f"**Reported, not filled.** The record starts on {tg['coverage_start']} "
+            f"({tg['coverage_source']}). Flagged months before that date are outside the record, "
+            "so nothing is generated for them: "
+            + ", ".join(f"{r['year']}-{r['month']:02d} ({r['observed']:,} records)" for r in months)
+            + (f"; and {cells} month-by-country cells in the same period" if cells else "")
+            + ". Set `ingest.gaps.fill_out_of_coverage: true` to fill them anyway.",
+            "",
+        ]
     rb = s.get("rebalance")
     if rb and rb.get("classes"):
         n_rb = sum(c["n"] for c in rb["classes"])

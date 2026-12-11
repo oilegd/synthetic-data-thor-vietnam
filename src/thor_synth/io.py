@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import sys
 import time
+import uuid
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,6 +26,7 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
+from thor_synth import stages
 from thor_synth.config import REPO_ROOT, Settings
 
 console = Console(stderr=True)
@@ -72,47 +75,127 @@ def timed(label: str) -> Iterator[dict[str, float]]:
 
 
 # --------------------------------------------------------------------------- stage markers
+MARKER_SCHEMA = 2  # bump when the marker's meaning changes: older markers then count as stale
+
+
 def _marker(cfg: Settings, stage: str) -> Path:
     return cfg.paths.stages_dir / f"{stage}.json"
+
+
+def read_marker(cfg: Settings, stage: str) -> dict[str, Any]:
+    """The marker of the stage's last run ({} if it never ran or the file is unreadable)."""
+    path = _marker(cfg, stage)
+    if not path.exists():
+        return {}
+    try:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def fingerprint(cfg: Settings, stage: str) -> dict[str, Any]:
+    """Everything the stage's outputs depend on, as recorded in its marker.
+
+    * ``config_hash``: the stage's config sections and the seed;
+    * ``files``: the YAML tables it reads (content hash) and its large or optional input
+      files (name and size);
+    * ``inputs``: the run id of each upstream stage (None: that stage has no marker).
+    """
+    spec = stages.get(stage)
+    files: dict[str, str | None] = {}
+    for attr in spec.files:
+        path = Path(getattr(cfg.paths, attr))
+        files[attr] = hashlib.sha256(path.read_bytes()).hexdigest()[:12] if path.exists() else None
+    for attr in spec.sized:
+        path = Path(getattr(cfg.paths, attr))
+        files[attr] = f"{path.name}:{path.stat().st_size}" if path.exists() else None
+    return {
+        "config_hash": cfg.section_hash(*spec.sections),
+        "files": files,
+        "inputs": {up: read_marker(cfg, up).get("run_id") for up in spec.upstream},
+    }
+
+
+def stage_state(cfg: Settings, stage: str, outputs: Iterable[Path] | None = None) -> str | None:
+    """None when the stage's outputs are current, else the reason they are not.
+
+    ``outputs`` defaults to the paths recorded by the stage's last run.
+    """
+    meta = read_marker(cfg, stage)
+    if not meta:
+        return "never run"
+    if meta.get("schema") != MARKER_SCHEMA:
+        return "its marker was written by an older version of the pipeline"
+    if not meta.get("complete", False):
+        return "its last run covered only part of the stage"
+    paths = [Path(p) for p in (meta.get("outputs", []) if outputs is None else outputs)]
+    missing = [p for p in paths if not p.exists()]
+    if missing:
+        return f"outputs missing ({missing[0].name} ...)"
+    now = fingerprint(cfg, stage)
+    if meta.get("config_hash") != now["config_hash"]:
+        return f"config changed ({', '.join(stages.get(stage).sections)} or the seed)"
+    then_files = meta.get("files", {})
+    for name, value in now["files"].items():
+        if then_files.get(name) != value:
+            return f"{name} changed"
+    then_inputs = meta.get("inputs", {})
+    for up, run_id in now["inputs"].items():
+        if then_inputs.get(up) != run_id:
+            return f"`{stages.get(up).command}` was rebuilt since"
+    return None
 
 
 def stage_done(cfg: Settings, stage: str, outputs: Iterable[Path], force: bool) -> bool:
     """Return True (and log) if the stage can be skipped.
 
-    A stage is skipped when its marker exists and every declared output exists, unless
-    ``force`` is set. If the stage's config section changed since the marker was written a
-    warning is logged (outputs are still reused; pass --force to rebuild).
+    A stage is skipped only when its last run was complete, every output still exists, and
+    nothing it depends on changed since: its config, the YAML tables it reads, or an upstream
+    stage (see :func:`stage_state`). ``force`` always rebuilds.
     """
-    outputs = list(outputs)
-    marker = _marker(cfg, stage)
-    if force or not marker.exists():
+    if force:
         return False
-    missing = [p for p in outputs if not Path(p).exists()]
-    if missing:
-        logger.info(f"[{stage}] outputs missing ({missing[0].name} ...), re-running")
-        return False
-    meta = json.loads(marker.read_text())
-    current = cfg.section_hash(*meta.get("sections", []))
-    if meta.get("config_hash") != current:
-        logger.warning(
-            f"[{stage}] outputs exist but were produced with a different config "
-            f"({meta.get('config_hash')} != {current}); reusing them. Use --force to rebuild."
-        )
-    logger.info(f"[{stage}] up to date (finished {meta.get('finished')}); skipping. Use --force.")
-    return True
+    reason = stage_state(cfg, stage, outputs)
+    if reason is None:
+        finished = read_marker(cfg, stage).get("finished")
+        logger.info(f"[{stage}] up to date (finished {finished}); skipping. Use --force.")
+        return True
+    if reason != "never run":
+        logger.info(f"[{stage}] re-running: {reason}")
+    return False
 
 
-def mark_stage(cfg: Settings, stage: str, sections: Sequence[str], **extra: Any) -> None:
+def mark_stage(
+    cfg: Settings,
+    stage: str,
+    outputs: Iterable[Path] = (),
+    complete: bool = True,
+    run_id: str | None = None,
+    **extra: Any,
+) -> str:
+    """Record a finished run and return its run id.
+
+    ``complete=False`` marks a run that built only part of the stage (``thor fill --mode``):
+    the next run rebuilds it. Pass the previous ``run_id`` when the stage's data products are
+    unchanged and only its report was redone, so that downstream stages stay current.
+    """
     marker = _marker(cfg, stage)
     marker.parent.mkdir(parents=True, exist_ok=True)
+    run_id = run_id or uuid.uuid4().hex[:12]
     meta = {
+        "schema": MARKER_SCHEMA,
         "stage": stage,
+        "run_id": run_id,
         "finished": dt.datetime.now().isoformat(timespec="seconds"),
-        "sections": list(sections),
-        "config_hash": cfg.section_hash(*sections),
+        "complete": bool(complete),
+        "sections": list(stages.get(stage).sections),
+        **fingerprint(cfg, stage),
+        "outputs": [str(p) for p in outputs],
         **extra,
     }
-    marker.write_text(json.dumps(meta, indent=2, default=str))
+    marker.write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
+    return run_id
 
 
 # --------------------------------------------------------------------------- readers

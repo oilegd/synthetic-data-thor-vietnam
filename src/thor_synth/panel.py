@@ -48,28 +48,28 @@ from thor_synth import plotting
 from thor_synth.config import Settings
 from thor_synth.describe import tonnage_expr
 from thor_synth.io import ID_COL, mark_stage, rel, scan_thor, stage_done, write_json, write_table
+from thor_synth.stages import Skip
 
 STAGE = "panel"
 PRIO_RES = 0.5
 PRIO_COLS = 720  # 360 degrees / 0.5
 HOT, COLD, NS = plotting.PALETTE[7], plotting.PALETTE[0], "#e4e4e4"
-METHODS = ("lightgbm", "persistence", "seasonal", "cell_mean")
+METHODS = ("lightgbm", "persistence", "roll3", "seasonal", "cell_mean", "zero")
 METHOD_LABELS = {
     "lightgbm": "LightGBM (Poisson)",
     "persistence": "Persistence (last month)",
+    "roll3": "Mean of the last 3 months",
     "seasonal": "Seasonal (same month last year)",
     "cell_mean": "Cell mean (training years)",
+    "zero": "Always zero",
 }
+INTERVAL = 0.9  # central prediction interval scored by the interval score
 DISCLAIMER = (
     "> **Not for operational use.** These panels, hotspots and forecasts describe a historical "
     "record with known errors. They must not be used for unexploded-ordnance (UXO) clearance or "
     "any real-world targeting or safety decision. Data: USAF Theater History of Operations "
     "(THOR), data.mil."
 )
-
-
-class Skip(Exception):
-    """A part cannot run on this data (reason in the message)."""
 
 
 # --------------------------------------------------------------------------- grids
@@ -512,24 +512,79 @@ def precision_at_k(y: np.ndarray, yhat: np.ndarray, groups: np.ndarray, k: int) 
     return float(np.mean(vals)) if vals else math.nan
 
 
+def poisson_quantile(mu: np.ndarray, q: float) -> np.ndarray:
+    """The ``q`` quantile of Poisson(mu); 0 where mu is 0 (a forecast of exactly nothing)."""
+    from scipy.stats import poisson
+
+    mu = np.clip(np.asarray(mu, dtype=float), 0, None)
+    out = np.zeros_like(mu)
+    pos = mu > 0
+    out[pos] = poisson.ppf(q, mu[pos])
+    return out
+
+
+def poisson_crps(y: np.ndarray, mu: np.ndarray) -> np.ndarray:
+    """Continuous ranked probability score of the forecast Poisson(mu) for the count ``y``.
+
+    Closed form (Wei and Held 2014). For mu = 0 the forecast has no spread and the score is
+    the absolute error, so CRPS and MAE are on one scale.
+    """
+    from scipy.special import ive
+    from scipy.stats import poisson
+
+    y = np.asarray(y, dtype=float)
+    mu = np.clip(np.asarray(mu, dtype=float), 0, None)
+    out = np.abs(y)
+    pos = mu > 0
+    m, v = mu[pos], y[pos]
+    out[pos] = (
+        (v - m) * (2 * poisson.cdf(v, m) - 1)
+        + 2 * m * poisson.pmf(np.floor(v), m)
+        - m * (ive(0, 2 * m) + ive(1, 2 * m))  # ive(n, x) = exp(-x) I_n(x)
+    )
+    return out
+
+
+def interval_score(y: np.ndarray, lo: np.ndarray, hi: np.ndarray, level: float) -> np.ndarray:
+    """Width of the interval plus a penalty of 2 / (1 - level) per unit the count lies outside."""
+    pen = 2 / (1 - level)
+    return (hi - lo) + pen * np.clip(lo - y, 0, None) + pen * np.clip(y - hi, 0, None)
+
+
 def forecast_metrics(y: np.ndarray, yhat: np.ndarray, t: np.ndarray, k: int) -> dict[str, float]:
+    """Scores of a count forecast read as Poisson(yhat), as the VIEWS challenge scores them.
+
+    Each score is taken from the part of the distribution it rewards: the absolute error
+    from the median, the squared error and the Poisson deviance from the mean, the CRPS from
+    the whole distribution, the interval score from its central 90% interval.
+    """
     yhat = np.clip(yhat, 0, None)
     mu = np.clip(yhat, 1e-9, None)
     with np.errstate(divide="ignore", invalid="ignore"):
         term = np.where(y > 0, y * np.log(y / mu), 0.0)
     rho = spearmanr(y, yhat)[0] if np.std(y) > 0 and np.std(yhat) > 0 else math.nan
+    a = (1 - INTERVAL) / 2
+    lo, hi = poisson_quantile(yhat, a), poisson_quantile(yhat, 1 - a)
     return {
         "rows": len(y),
-        "mae": float(np.mean(np.abs(y - yhat))),
+        "mae": float(np.mean(np.abs(y - poisson_quantile(yhat, 0.5)))),
+        "mae_of_mean": float(np.mean(np.abs(y - yhat))),
         "rmse": float(np.sqrt(np.mean((y - yhat) ** 2))),
         "poisson_deviance": float(2 * np.mean(term - (y - mu))),
+        "crps": float(np.mean(poisson_crps(y, yhat))),
+        "interval_score": float(np.mean(interval_score(y, lo, hi, INTERVAL))),
+        "interval_coverage": float(np.mean((y >= lo) & (y <= hi))),
         "spearman": float(rho),
         f"precision_at_{k}": precision_at_k(y, yhat, t, k),
     }
 
 
 def forecast(cfg: Settings, Y: np.ndarray, t0: int, cells: np.ndarray, w: Any) -> dict[str, Any]:
-    """LightGBM Poisson vs persistence, seasonal and cell-mean baselines (time-ordered split)."""
+    """LightGBM Poisson against five rules (:data:`METHODS`), on a time-ordered split.
+
+    Early stopping on the validation year fixes the number of trees; the scored model is
+    then fitted again on the training and validation years together.
+    """
     import lightgbm as lgb
 
     fc = cfg.panel.forecast
@@ -577,13 +632,20 @@ def forecast(cfg: Settings, Y: np.ndarray, t0: int, cells: np.ndarray, w: Any) -
         callbacks=[lgb.early_stopping(fc.early_stopping, verbose=False)],
     )
     best = booster.best_iteration or fc.rounds
-    fit_t = np.unique(t[tr | va])
+    # the validation year only chose the number of trees: the scored model also learns from it
+    fit = tr | va
+    booster = lgb.train(
+        params, lgb.Dataset(X[fit], y[fit], feature_name=names), num_boost_round=best
+    )
+    fit_t = np.unique(t[fit])
     cell_mean = Y[:, fit_t].mean(axis=1)  # mean over the recorded training and validation months
     preds = {
-        "lightgbm": booster.predict(X[te], num_iteration=best),
+        "lightgbm": booster.predict(X[te]),
         "persistence": Y[cell[te], t[te] - 1],
+        "roll3": X[te, names.index("roll3")],
         "seasonal": Y[cell[te], t[te] - 12],
         "cell_mean": cell_mean[cell[te]],
+        "zero": np.zeros(int(te.sum())),
     }
     rows, by_year = [], []
     for name in METHODS:
@@ -789,10 +851,11 @@ def fig_forecast(cfg: Settings, fc: dict[str, Any], path: Path) -> Path:
     k = cfg.panel.forecast.top_k
     by = fc["by_year"]
     years = list(range(int(by["year"].min()), int(by["year"].max()) + 1))
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.2))
     for ax, col, title in (
-        (axes[0], "mae", "Mean absolute error (records per cell-month)"),
-        (axes[1], f"precision_at_{k}", f"Precision@{k}: busiest cells found"),
+        (axes[0], "mae", "Absolute error of the median (records per cell-month)"),
+        (axes[1], "crps", "CRPS of the Poisson forecast"),
+        (axes[2], f"precision_at_{k}", f"Precision@{k}: busiest cells found"),
     ):
         for i, m in enumerate(METHODS):
             vals = dict(by.filter(pl.col("method") == m).select("year", col).iter_rows())
@@ -811,8 +874,9 @@ def fig_forecast(cfg: Settings, fc: dict[str, Any], path: Path) -> Path:
         ax.set_xticks(years)
         ax.grid(axis="x", visible=False)
     axes[0].set_ylim(bottom=0)
-    axes[1].set_ylim(0, 1)
-    axes[0].legend(loc="best")
+    axes[1].set_ylim(bottom=0)
+    axes[2].set_ylim(0, 1)
+    axes[0].legend(loc="best", fontsize=8)
     fig.suptitle(
         f"Next-month activity per PRIO-GRID cell, test years >= {cfg.panel.forecast.test_start_year}",
         x=0.01,
@@ -897,7 +961,7 @@ def run(cfg: Settings, force: bool = False) -> dict[str, Any] | None:
     res["seconds"] = round(time.perf_counter() - t_start, 1)
     write_outputs(cfg, res)
     write_report(cfg, res, {k: v for k, v in figs.items() if v is not None})
-    mark_stage(cfg, STAGE, ["seed", "panel"])
+    mark_stage(cfg, STAGE, outputs(cfg))
     logger.info(f"panel done in {res['seconds']:.0f}s")
     return res
 
@@ -1107,13 +1171,23 @@ def write_report(cfg: Settings, res: dict[str, Any], figs: dict[str, Path]) -> P
         fc, f = res["forecast"], pc.forecast
         k = f.top_k
         tb = fc["table"].with_columns(pl.col("method").replace(METHOD_LABELS))
-        mae = {r["method"]: r["mae"] for r in fc["table"].to_dicts()}
-        skill = 1 - mae["lightgbm"] / mae["persistence"] if mae["persistence"] else math.nan
+        by_method = {r["method"]: r for r in fc["table"].to_dicts()}
+
+        def skill(metric: str) -> float:
+            ours, ref = by_method["lightgbm"][metric], by_method["persistence"][metric]
+            return 1 - ours / ref if ref else math.nan
+
+        rivals = [m for m in METHODS if m != "lightgbm"]
+        wins = {
+            metric: [m for m in rivals if by_method["lightgbm"][metric] < by_method[m][metric]]
+            for metric in ("mae", "crps", "interval_score", "poisson_deviance")
+        }
         lines += [
             f"Each row is one cell and one month; the features use earlier months only (lags {f.lags}, 3- and 12-month "
             "means, the mean of all earlier months, months since the cell was last active, the same lags averaged over the "
             "neighbouring cells, theatre-wide activity last month, month of year and the cell centroid). LightGBM with a "
-            f"Poisson objective trains on years <= {f.train_end_year}, stops early on {f.valid_year} ({fc['trees']} trees) "
+            f"Poisson objective trains on years <= {f.train_end_year}, stops early on {f.valid_year} ({fc['trees']} trees), "
+            f"is fitted again with that many trees on all years <= {f.valid_year} "
             f"and is scored on years >= {f.test_start_year} ({fc['rows']['test']:,} cell-months in {fc['test_months']} months). "
             "The cell universe is every cell active at some point in the record, which is known in advance, not forecast. "
             f"Months without a single record in the theatre ({len(fc['unrecorded_months'])}: "
@@ -1122,12 +1196,52 @@ def write_report(cfg: Settings, res: dict[str, Any], figs: dict[str, Path]) -> P
             "",
             *_table(
                 tb,
-                ["method", "mae", "rmse", "poisson_deviance", "spearman", f"precision_at_{k}"],
-                ["method", "MAE", "RMSE", "Poisson deviance", "Spearman", f"precision@{k}"],
+                [
+                    "method",
+                    "mae",
+                    "crps",
+                    "interval_score",
+                    "interval_coverage",
+                    "poisson_deviance",
+                    "rmse",
+                    "spearman",
+                    f"precision_at_{k}",
+                ],
+                [
+                    "method",
+                    "MAE",
+                    "CRPS",
+                    f"interval score ({INTERVAL:.0%})",
+                    "coverage",
+                    "Poisson deviance",
+                    "RMSE",
+                    "Spearman",
+                    f"precision@{k}",
+                ],
                 nd=3,
             ),
             "",
-            f"Skill against persistence (1 - MAE ratio): {skill:+.1%}. Top features by gain: "
+            "How the scores are taken (as in the VIEWS prediction challenge, Hegre et al. 2024). Every "
+            "forecast is read as the mean of a Poisson distribution, a rule's forecast as much as the "
+            "model's. The absolute error is scored on the median of that distribution, which is the point "
+            "that minimises it; a Poisson mean scored on absolute error is penalised for being a mean. "
+            "The squared error and the deviance are scored on the mean. The CRPS scores the whole "
+            "distribution and equals the absolute error for a forecast without spread, so the two are on "
+            f"one scale. The interval score is the width of the central {INTERVAL:.0%} interval plus a "
+            "penalty for counts outside it; `coverage` is the share of counts inside. Lower is better "
+            "except for coverage, Spearman and precision.",
+            "",
+            f"Skill against persistence (1 - ratio): MAE {skill('mae'):+.1%}, CRPS {skill('crps'):+.1%}. "
+            + " ".join(
+                f"On {label} the model beats {len(wins[metric])} of the {len(rivals)} rules."
+                for metric, label in (
+                    ("mae", "MAE"),
+                    ("crps", "CRPS"),
+                    ("interval_score", "the interval score"),
+                    ("poisson_deviance", "the deviance"),
+                )
+            )
+            + " Top features by gain: "
             + ", ".join(f"`{r['feature']}` ({r['gain_share']:.0%})" for r in fc["importance"][:5])
             + ".",
         ]

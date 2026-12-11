@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import gzip
+import hashlib
 import html
 import io
 import json
@@ -30,6 +31,7 @@ import math
 import os
 import re
 import time
+import urllib.request
 from collections import defaultdict
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -44,25 +46,18 @@ from loguru import logger
 from thor_synth import plotting
 from thor_synth.config import Settings
 from thor_synth.describe import tonnage_expr
+from thor_synth.geo import MERCATOR_RADIUS_M, mercator
 from thor_synth.io import mark_stage, stage_done, write_json
 
 STAGE = "site"
 LAYER = "hex"
-R_EARTH = 6378137.0
-HALF = math.pi * R_EARTH  # half the width of the web-mercator world, metres
+HALF = math.pi * MERCATOR_RADIUS_M  # half the width of the web-mercator world, metres
 EXTENT = 4096
 PMTILES = "thor_hex.pmtiles"
 LEGEND_QUANTILES = (0.25, 0.5, 0.75, 0.9, 0.97, 0.995)  # 7 classes, one per SEQ_BLUE step
 
 
 # --------------------------------------------------------------------------- geometry
-def mercator(lat: np.ndarray, lon: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    lat = np.clip(np.asarray(lat, dtype=float), -85.05112878, 85.05112878)
-    x = np.radians(np.asarray(lon, dtype=float)) * R_EARTH
-    y = np.log(np.tan(np.pi / 4 + np.radians(lat) / 2)) * R_EARTH
-    return x, y
-
-
 def tile_bounds(z: int, x: int, y: int) -> tuple[float, float, float, float]:
     """Web-mercator bounds (minx, miny, maxx, maxy) of tile z/x/y (y counted from the north)."""
     size = 2 * HALF / 2**z
@@ -229,9 +224,7 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@__MAPLIBRE__/dist/maplibre-gl.css">
-<script src="https://unpkg.com/maplibre-gl@__MAPLIBRE__/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/pmtiles@__PMTILES__/dist/pmtiles.js"></script>
+__LIBRARIES__
 <style>
   :root { --ink: #191919; --ink2: #5f5f5f; --rule: #e7e7e7; --surface: #ffffff; }
   * { box-sizing: border-box; }
@@ -331,14 +324,84 @@ DISCLAIMER = (
 )
 
 
-def write_page(cfg: Settings, path: Path, config: dict[str, Any], subtitle: str) -> Path:
+# file in <site>/vendor -> where it comes from ({m}: MapLibre GL JS version, {p}: PMTiles version)
+VENDOR_DIR = "vendor"
+LIBRARIES = {
+    "maplibre-gl.css": "https://unpkg.com/maplibre-gl@{m}/dist/maplibre-gl.css",
+    "maplibre-gl.js": "https://unpkg.com/maplibre-gl@{m}/dist/maplibre-gl.js",
+    "pmtiles.js": "https://unpkg.com/pmtiles@{p}/dist/pmtiles.js",
+}
+LICENCES = {  # both are BSD-3-Clause: the licence text travels with the copy
+    "maplibre-gl.LICENSE.txt": "https://unpkg.com/maplibre-gl@{m}/LICENSE.txt",
+    "pmtiles.LICENSE.txt": "https://raw.githubusercontent.com/protomaps/PMTiles/main/LICENSE",
+}
+
+
+def fetch(url: str) -> bytes:
+    with urllib.request.urlopen(url, timeout=60) as resp:
+        return resp.read()
+
+
+def vendor_libraries(cfg: Settings, d: Path) -> dict[str, str] | None:
+    """Write the map libraries next to the page, so that it loads no code from a CDN.
+
+    Each file is downloaded once per version to ``paths.external_dir`` and copied to
+    ``<site>/vendor`` with its licence. Returns {file: SHA-256}, or None when ``site.vendor``
+    is off or a file cannot be had: the page then loads the same versions from unpkg.
+    """
+    sc = cfg.site
+    if not sc.vendor:
+        return None
+    versions = {"m": sc.maplibre_version, "p": sc.pmtiles_js_version}
+    cache = cfg.paths.external_dir / "site_vendor" / "maplibre-{m}_pmtiles-{p}".format(**versions)
+    try:
+        for name, url in {**LIBRARIES, **LICENCES}.items():
+            if not (cache / name).exists():
+                data = fetch(url.format(**versions))
+                cache.mkdir(parents=True, exist_ok=True)
+                (cache / name).write_bytes(data)
+    except OSError as e:  # URLError and timeouts included
+        logger.warning(
+            f"site: could not fetch the map libraries ({type(e).__name__}: {e}); "
+            "the page will load them from unpkg"
+        )
+        return None
+    out = d / VENDOR_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    digests = {}
+    for name in (*LIBRARIES, *LICENCES):
+        data = (cache / name).read_bytes()
+        (out / name).write_bytes(data)
+        digests[name] = hashlib.sha256(data).hexdigest()
+    return digests
+
+
+def library_tags(cfg: Settings, vendored: bool) -> str:
+    sc = cfg.site
+    if vendored:
+        urls = {name: f"{VENDOR_DIR}/{name}" for name in LIBRARIES}
+    else:
+        urls = {
+            name: url.format(m=sc.maplibre_version, p=sc.pmtiles_js_version)
+            for name, url in LIBRARIES.items()
+        }
+    return "\n".join(
+        f'<link rel="stylesheet" href="{html.escape(u)}">'
+        if name.endswith(".css")
+        else f'<script src="{html.escape(u)}"></script>'
+        for name, u in urls.items()
+    )
+
+
+def write_page(
+    cfg: Settings, path: Path, config: dict[str, Any], subtitle: str, vendored: bool = False
+) -> Path:
     sc = cfg.site
     page = (
         PAGE.replace("__TITLE__", html.escape(sc.title))
         .replace("__SUBTITLE__", html.escape(subtitle))
         .replace("__DISCLAIMER__", html.escape(DISCLAIMER))
-        .replace("__MAPLIBRE__", sc.maplibre_version)
-        .replace("__PMTILES__", sc.pmtiles_js_version)
+        .replace("__LIBRARIES__", library_tags(cfg, vendored))
         .replace("__CONFIG__", json.dumps(config).replace("</", "<\\/"))
     )
     path.write_text(page, encoding="utf-8")
@@ -446,8 +509,15 @@ def run(cfg: Settings, force: bool = False) -> dict[str, Any] | None:
         f"{info['records']:,} records with valid target coordinates{dup}. Hexagons get finer as you zoom in "
         f"(H3 resolution {min(sc.zoom_resolutions.values())} to {finest}). Hover a hexagon for its numbers."
     )
-    write_page(cfg, d / "index.html", config, subtitle)
+    digests = vendor_libraries(cfg, d)
+    write_page(cfg, d / "index.html", config, subtitle, vendored=digests is not None)
     summary = {
+        "libraries": {
+            "maplibre-gl": sc.maplibre_version,
+            "pmtiles": sc.pmtiles_js_version,
+            "served_from": VENDOR_DIR if digests else "unpkg.com",
+            "sha256": digests or {},
+        },
         "records": info["records"],
         "duplicates_rule": info.get("duplicates_rule"),
         "duplicates_dropped": info.get("duplicates_dropped", 0),
@@ -459,7 +529,7 @@ def run(cfg: Settings, force: bool = False) -> dict[str, Any] | None:
     write_json(summary, cfg.paths.tables_dir / "site_summary.json")
     zmax = max(sc.zoom_resolutions)
     summary["tiles_at_max_zoom"] = [{"x": x, "y": y} for z, x, y in sorted(tiles) if z == zmax]
-    mark_stage(cfg, STAGE, ["site", "maps"])
+    mark_stage(cfg, STAGE, outputs(cfg))
     logger.info(
         f"site: {d / PMTILES} ({summary['pmtiles_bytes'] / 1e6:.1f} MB) and index.html in {summary['seconds']:.0f}s. "
         "View it with `thor site --serve`."

@@ -51,6 +51,15 @@ ingest:
     low_ratio: 0.35                  # flag months with observed < low_ratio * expected
     min_expected: 500                # ignore (month, country) cells expected below this
     by: [TGTCOUNTRY]                 # also detect gaps per month x these columns
+    # Why a flagged month is short. A month that ends before coverage_start predates the
+    # source database: it is reported as "out_of_coverage" and not filled (filling it would
+    # extrapolate the record backwards, not repair it).
+    coverage_start: "1965-10-01"
+    coverage_source: "NARA Reference Information Paper 90, part III: the Combat Air Activities File (CACTA) describes missions flown between October 1965 and December 1970"
+    fill_out_of_coverage: false
+    documented:                      # losses a primary source reports ("documented_loss")
+      - {start: "1967-11-01", end: "1967-11-30",
+         source: "NARA Reference Information Paper 90, part III, on CACTA: 'No known data exists for November 1967.'"}
     # Known *real* declines that must not be treated as under-recording (never filled).
     ignore:
       - {start: "1965-12-24", end: "1966-01-31", group_value: "NORTH VIETNAM",
@@ -71,8 +80,8 @@ ml:
   max_target_classes: 10             # for high-cardinality targets keep the top-k, rest -> OTHER
   min_class_count: 50                # classes rarer than this in the sample -> OTHER
   max_categories: 254                # per categorical feature; rarer levels -> __OTHER__
-  categorical_features: [campaign_phase, TGTCOUNTRY, TGTTYPE, AIRCRAFT_ROOT, MILSERVICE, PERIODOFDAY]
-  numeric_features: [TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84]
+  categorical_features: [campaign_phase, TGTCOUNTRY, TGTTYPE, AIRCRAFT_ROOT, MILSERVICE, PERIODOFDAY, MFUNC_DESC, SOURCERECORD]
+  numeric_features: [TGTLATDD_DDD_WGS84, TGTLONDDD_DDD_WGS84, NUMWEAPONSDELIVERED]
   date_features: [year, month, dayofweek]
   split:
     train_end_year: 1970             # train: year <= 1970
@@ -91,10 +100,17 @@ ml:
     cat_smooth: 10
     verbose: -1
   early_stopping_rounds: 100
+  # Class weights tried, per record (n / (classes * n_class)) ** p: none p=0, sqrt p=0.5,
+  # balanced p=1. The one with the best macro-F1 on the validation year is used.
+  class_weights: [none, sqrt, balanced]
+  # Features left out in one extra fit, to report what they add (all three are new in 1.1.0).
+  ablation_features: [NUMWEAPONSDELIVERED, MFUNC_DESC, SOURCERECORD]
   optuna:
     n_trials: 30
     timeout_seconds: 900
     n_estimators: 600                # cheaper boosting budget inside the search
+    reuse: true                      # use the stored result (ml_best_params.json) for the same setup:
+                                     # the search stops on wall-clock time, so it differs by machine
   shap_sample: 5000
 
 tda:
@@ -138,8 +154,16 @@ synth:
   value_protection: false            # public, non-personal historical data; keep true categories
   batch_size: null
   local_dir: data/interim/mostlyai   # MOSTLY AI local-mode home (generators, jobs)
-  categorical_columns: [campaign_phase, TGTCOUNTRY, TGTTYPE, AIRCRAFT_ROOT, MILSERVICE, WEAPONTYPECLASS, WEAPONTYPE, PERIODOFDAY, MFUNC_DESC]
+  categorical_columns: [campaign_phase, TGTCOUNTRY, TGTTYPE, AIRCRAFT_ROOT, MILSERVICE, SOURCERECORD, WEAPONTYPECLASS, WEAPONTYPE, PERIODOFDAY, MFUNC_DESC]
   numeric_columns: [NUMWEAPONSDELIVERED, WEAPONTYPEWEIGHT]   # weight keeps the tonnage proxy computable
+  # Class and unit weight are functions of the weapon type, so they are never generated: the
+  # generator learns WEAPONTYPE and the two are looked up in the real records. This also keeps
+  # the weight out of the conditioning: it is 0, not missing, on every record without a type.
+  derived_columns: {WEAPONTYPECLASS: WEAPONTYPE, WEAPONTYPEWEIGHT: WEAPONTYPE}
+  # Fully recorded months the generator never sees. `thor evaluate` fills them as if they were
+  # gaps and compares the result with the real records (the gap_backtest part). Chosen by a
+  # rule, not by result: September of every second year, none of them flagged as a gap.
+  holdout_months: ["1966-09", "1968-09", "1970-09", "1972-09"]
   # Date is modelled as three columns so that unseen (year, month) combinations can be
   # seeded during temporal gap filling; coordinates are modelled as one LAT_LONG column.
   qa:
@@ -151,6 +175,11 @@ fill:
   impute:
     enabled: true
     max_rows_per_target: 50000       # cap per target (sampled, stratified by partition); null = all
+    draws: 10                        # generations per record. One is stored; how far the others agree
+                                     # with it is kept per record (impute_agreement, impute_spread_km)
+    chunk_rows: 250000               # rows per generation call (records x draws)
+    country_check: true              # store the first draw whose coordinate falls in the record's
+                                     # TGTCOUNTRY (quality.boundaries); no such draw = no coordinate
     targets:
       - name: missing_weapon_class
         where: "WEAPONTYPECLASS IS NULL AND NUMWEAPONSDELIVERED > 0"
@@ -268,6 +297,18 @@ quality:
     distance_km: [0.1, 1.0, 5.0]
     threshold: 0.5                   # match probability: more likely a duplicate than not
     max_records: 250000
+  weights:                           # recorded load weight vs count x unit weight, per source system
+    enabled: true
+    loaded_column: WEAPONSLOADEDWEIGHT
+    count_column: NUMWEAPONSDELIVERED
+    unit_column: WEAPONTYPEWEIGHT
+    aircraft_column: NUMOFACFT
+    min_rows: 1000                   # a source system is judged on at least this many figures
+    max_trailing_zero_share: 0.99    # every load weight of a system ending in zero: recorded x10?
+    ratio_range: [0.8, 1.5]          # median of load weight / (count x unit weight)
+    heavy_bombers: [B52]             # AIRCRAFT_ROOT values tested for impossible loads
+    max_tons_per_aircraft: 50.0      # tons of 2,000 lb, far above what the aircraft carries
+    max_overload_share: 0.01
   boundaries:                        # TGTCOUNTRY vs the country the coordinates fall in
     enabled: true
     url: https://naciscdn.org/naturalearth/50m/cultural/ne_50m_admin_0_countries.zip  # public domain
@@ -292,18 +333,42 @@ evaluate:                            # thor evaluate: how good are the imputatio
       - {column: MFUNC_DESC}
     n_rows: 5000                     # masked holdout rows per task
     train_rows: 50000                # training rows the baselines learn from
-    methods: [mode, hot_deck, lightgbm, mice, mostly_ai]
+    # mostly_ai = the draw `thor fill` would store; mostly_ai_consensus = the value most of the
+    # fill.impute.draws generations agree on (for coordinates: the most central one)
+    methods: [mode, hot_deck, lightgbm, mice, mostly_ai, mostly_ai_consensus]
+    # random = rows masked at random. structured = rows masked so that they resemble the records
+    # `thor fill` really imputes (the fill target that lists the column), by these strata
+    designs: [random, structured]
+    structured_strata: [SOURCERECORD, year, AIRCRAFT_ROOT]
     hot_deck_strata: [[year, month, AIRCRAFT_ROOT], [year, month]]   # finest first
     lgbm_rounds: 200
     max_classes: 30
     mice_max_iter: 10
     mice_max_levels: 20
     within_km: 25
-  conformal:                         # MAPIE prediction sets for the thor ml model
+  gap_backtest:                      # does the gap fill restore a month it never saw?
+    enabled: true                    # months: synth.holdout_months
+    max_rows_per_month: 20000        # records generated (and compared) per month
+    cell_deg: 0.5                    # grid for the spatial comparison (0.5 = PRIO-GRID cells)
+  baselines:                         # what do generators score that learn almost nothing?
+    enabled: true                    # independent columns; columns independent within a stratum
+    n_rows: 50000                    # rows of each sample compared
+    hot_deck_strata: [year, month, TGTCOUNTRY]
+    qa: true                         # also the mostlyai-qa accuracy (when synth.qa.enabled)
+  sampling:                          # how do the scores move with the sampling settings?
+    enabled: false                   # opt-in: `thor evaluate --only sampling`. The pipeline always
+                                     # samples at temperature 1.0, top-p 1.0 (the learned distribution)
+    temperatures: [0.7, 0.85, 1.0]
+    top_p: [0.95, 1.0]
+    n_rows: 20000                    # rows generated per setting
+  conformal:                         # prediction sets for the thor ml model
     enabled: true
     sample_size: 200000
     confidence_levels: [0.8, 0.9, 0.95]
-    scores: [lac, aps]
+    scores: [lac, aps]               # MAPIE, one threshold for all classes
+    min_class_rows: 50               # one threshold per class (LAC): a class with fewer calibration
+                                     # rows keeps the common threshold
+    rolling_months: 12               # also recalibrate each test month on the months before it (0 = off)
   spatial_cv:                        # random K-fold vs 1-degree spatial blocks held out together
     enabled: true
     block_deg: 1.0
@@ -348,6 +413,8 @@ missions:                            # thor synth-missions: two-table MOSTLY AI 
             WEAPONTYPE, WEAPONTYPECLASS, NUMWEAPONSDELIVERED, WEAPONTYPEWEIGHT]
   numeric_columns: [NUMWEAPONSDELIVERED, WEAPONTYPEWEIGHT]
   parent_threshold: 0.95             # constant within >= 95% of multi-record missions -> mission table
+  target_in_mission: true            # the mission table holds the target; records say "at the target"
+                                     # or how far off (false: every record draws its own coordinate)
   n_missions: 30000                  # sampled among missions with <= max_records records
   max_records: 40
   holdout_frac: 0.2
@@ -362,13 +429,15 @@ site:                                # thor site: static web map, H3 hexagons in
   drop_duplicates_rule: thor_faq
   title: "THOR Vietnam: recorded air strikes per hexagon"
   port: 8765                         # thor site --serve (127.0.0.1 only)
-  maplibre_version: "4"              # loaded from unpkg by the page
-  pmtiles_js_version: "3"
+  vendor: true                       # write the two map libraries next to the page (downloaded once to
+                                     # data/external); false or offline: the page loads them from unpkg
+  maplibre_version: "4.7.1"          # exact npm versions
+  pmtiles_js_version: "3.2.1"
 card:                                # thor card: datasheet, dataset card, Croissant metadata
   enabled: true
   name: thor-vietnam-filled
   title: "THOR Vietnam: cleaned, quality-checked records with flagged gap filling"
-  version: "1.0.0"
+  version: "1.1.0"
   homepage: null                     # where the data will be published (null: not published)
   store: filled                      # filled | processed
   license: cc-by-4.0                 # cc-by-4.0 | cc0-1.0: the derived data (the THOR records stay public domain)

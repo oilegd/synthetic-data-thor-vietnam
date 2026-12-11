@@ -12,7 +12,7 @@ from thor_synth.config import Settings
 from thor_synth.io import ID_COL, scan_filled, scan_thor, view
 from thor_synth.synth import LATLON, SOURCE_ID, from_model_frame, model_columns, to_model_frame
 
-FLAGS = {"is_synthetic", "fill_mode", "filled_columns", "source_record_id", "has_imputed_version"}
+FLAGS = set(fill.FLAG_DTYPES)
 
 
 class FakeGenerator:
@@ -174,7 +174,10 @@ def test_imputed_copies_only_change_filled_columns(filled) -> None:
                 continue
             assert r[c] == v, f"column {c} changed in imputed copy of {s[ID_COL]}"
         for c in filled_cols:
-            assert s[c] is None or c in (cfg.ingest.lat_column, cfg.ingest.lon_column)
+            # missing in the source, or derived from a column that was (the unit weight is 0,
+            # not null, on a record without a weapon type)
+            source = cfg.synth.derived_columns.get(c, c)
+            assert s[source] is None or c in (cfg.ingest.lat_column, cfg.ingest.lon_column)
             assert r[c] is not None
     # missing-weapon-class copies really got a class
     wc = imp.filter(pl.col("filled_columns").str.contains("WEAPONTYPECLASS"))
@@ -193,6 +196,28 @@ def test_temporal_rows_land_in_flagged_gaps(filled) -> None:
     assert (tg["campaign_phase"] != "out_of_range").all()
     # imputation calls passed the imputed columns, temporal/rebalance calls did not
     assert any(imp for _, imp in gen.calls) and any(not imp for _, imp in gen.calls)
+
+
+def test_months_before_the_record_starts_are_reported_not_filled(filled) -> None:
+    import datetime as dt
+
+    cfg = filled[0].model_copy(deep=True)
+    plan, _, left = fill.gap_plan(cfg)
+    assert left.height == 0  # the fixture's gaps are all inside the record
+    assert (1970, 3) in set(zip(plan["year"], plan["month"], strict=True))
+    assert set(plan["cause"].unique()) == {"statistical"}
+
+    cfg.ingest.gaps.coverage_start = dt.date(1970, 4, 1)  # now the empty month predates it
+    plan, summary, left = fill.gap_plan(cfg)
+    planned = set(zip(plan["year"], plan["month"], strict=True))
+    assert (1970, 3) not in planned and (1971, 8) in planned
+    assert not summary["gap"].str.starts_with("1970-03").any()
+    alone = left.filter(pl.col("level") == "month")
+    assert alone.select("year", "month", "cause").rows() == [(1970, 3, "out_of_coverage")]
+
+    cfg.ingest.gaps.fill_out_of_coverage = True
+    plan, _, left = fill.gap_plan(cfg)
+    assert left.height == 0 and (1970, 3) in set(zip(plan["year"], plan["month"], strict=True))
 
 
 def test_describe_on_augmented_view(filled) -> None:
@@ -239,6 +264,15 @@ def test_mostly_ai_local_tiny_run(tmp_path) -> None:
     out = gen.conditional(seed, impute=[LATLON])
     assert out.height == 10 and out[LATLON].is_not_null().all()
     assert out[SOURCE_ID].to_list() == list(range(10))
+    # several generations per seed row: every (record, draw) pair comes back once, and the
+    # draws of one record are not all the same point
+    many = synth.draw_many(gen, seed, [LATLON], draws=4, chunk_rows=25)
+    assert many.height == 40 and many.select(SOURCE_ID, synth.DRAW).is_unique().all()
+    assert many[LATLON].is_not_null().all()
+    assert many.group_by(SOURCE_ID).agg(pl.col(LATLON).n_unique())[LATLON].max() > 1
+    # sampling settings reach the engine
+    cold = gen.sample(50, temperature=0.5, top_p=0.9)
+    assert cold.height == 50 and set(model_columns(cfg)) <= set(cold.columns)
     fill.run(cfg, force=True, modes=["impute"], generator=gen, quiet=True)
     assert all(
         json.loads((cfg.paths.tables_dir / "fill_summary.json").read_text())["invariants"][

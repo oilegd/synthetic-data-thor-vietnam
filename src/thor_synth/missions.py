@@ -10,16 +10,25 @@ This stage keeps that structure with a MOSTLY AI two-table generator in local mo
   categories rather than identifiers, and every modelled column that is constant within at
   least ``missions.parent_threshold`` of the multi-record missions (measured on the data).
 * **Records** (child table, foreign key ``mission_id`` with ``is_context``): the other
-  modelled columns and the target coordinates, in record order. The generator learns how
-  many records a mission has and how they vary inside it.
+  modelled columns, in record order. The generator learns how many records a mission has
+  and how they vary inside it.
+* **Target coordinates.** The mission table holds the mission's most frequent target
+  coordinate. A record only says whether it is at that target and, if it is not, how many
+  km north and east of it; the record's coordinate is rebuilt from the two. Most real
+  missions strike one point, and a record table that draws a coordinate per record cannot
+  learn that (``missions.target_in_mission: false`` gives that older layout).
+* **Derived columns.** A column that is a function of another modelled column
+  (``synth.derived_columns``: weapon class and unit weight follow the weapon type) is not
+  generated; it is looked up after generation, in the table that holds its source.
 
 Missions are sampled at random (``missions.n_missions``, at most ``missions.max_records``
 records each) and split 80/20 by mission. The evaluation compares real holdout missions,
 synthetic missions and a *shuffled* baseline: the same holdout records dealt out at random to
 missions of the same sizes, which is what any record-level generator amounts to. It reports
 records per mission, within-mission coherence (share of missions whose records agree on a
-column) and the spatial spread of a mission's targets, plus the mostlyai-qa report with the
-missions as context.
+column), the spatial spread of a mission's targets and the share of missions whose records
+lie within 1, 5 and 25 km of each other, plus the mostlyai-qa report with the missions as
+context.
 
 Synthetic missions are statistical artefacts. They must not be used for unexploded-ordnance
 (UXO) clearance or any real-world targeting or safety decision. Source: USAF THOR (data.mil).
@@ -41,13 +50,27 @@ from loguru import logger
 
 from thor_synth import plotting
 from thor_synth.config import Settings
-from thor_synth.io import ID_COL, mark_stage, rel, scan_thor, stage_done, write_json, write_table
-from thor_synth.synth import LATLON, connect, split_latlon
+from thor_synth.geo import from_offset_km_expr, haversine_km, offset_km_expr
+from thor_synth.io import (
+    ID_COL,
+    mark_stage,
+    read_marker,
+    rel,
+    scan_thor,
+    stage_done,
+    write_json,
+    write_table,
+)
+from thor_synth.synth import LATLON, connect, split_latlon, with_derived
 
 STAGE = "missions"
 PARENT, CHILD, KEY = "missions", "records", "mission_id"
 DATE_PARTS = ("year", "month", "day")
 MAX_KEY_CATEGORIES = 500  # key columns with more values are identifiers, not attributes
+TARGET = "TARGET_LATLON"  # mission table: the mission's most frequent target coordinate
+AT_TARGET = "AT_TARGET"  # record table: yes / no / null (the record has no coordinate)
+OFFSETS = ("OFFSET_NORTH_KM", "OFFSET_EAST_KM")  # record table: only where AT_TARGET is "no"
+WITHIN_KM = (1, 5, 25)  # reported: missions whose records lie this close together
 
 
 class MissionGenerator(Protocol):
@@ -107,9 +130,19 @@ def load(cfg: Settings) -> tuple[pl.DataFrame, dict[str, Any]]:
     return df, info
 
 
+def derived_columns(cfg: Settings) -> dict[str, str]:
+    """Modelled columns that follow from another modelled column: {derived: source}."""
+    cols = set(cfg.missions.columns)
+    return {c: s for c, s in cfg.synth.derived_columns.items() if c in cols and s in cols}
+
+
 def assign_columns(df: pl.DataFrame, cfg: Settings) -> tuple[list[str], list[str], pl.DataFrame]:
-    """Parent (mission) vs child (record) columns from within-mission constancy."""
+    """Parent (mission) vs child (record) columns from within-mission constancy.
+
+    A derived column goes where its source goes, whatever its own constancy.
+    """
     mc, ic = cfg.missions, cfg.ingest
+    derived = derived_columns(cfg)
     multi = (
         df.group_by(KEY)
         .agg(pl.len().alias("_n"), *[pl.col(c).n_unique().alias(c) for c in mc.columns])
@@ -122,22 +155,46 @@ def assign_columns(df: pl.DataFrame, cfg: Settings) -> tuple[list[str], list[str
     ]
     rows = [{"column": c, "constant_share": None, "table": "missions (key)"} for c in key_attrs]
     parent, child = list(key_attrs), []
-    for c in mc.columns:
+    shares = {
         # without multi-record missions constancy cannot be measured: keep the column per record
-        share = float((multi[c] <= 1).mean()) if multi.height else None
-        to_parent = share is not None and share >= mc.parent_threshold
-        (parent if to_parent else child).append(c)
-        rows.append(
-            {"column": c, "constant_share": share, "table": "missions" if to_parent else "records"}
-        )
-    rows.append({"column": LATLON, "constant_share": None, "table": "records (coordinates)"})
+        c: float((multi[c] <= 1).mean()) if multi.height else None
+        for c in mc.columns
+    }
+
+    def in_parent(c: str) -> bool:
+        share = shares[derived.get(c, c)]
+        return share is not None and share >= mc.parent_threshold
+
+    for c in mc.columns:
+        (parent if in_parent(c) else child).append(c)
+        table = "missions" if in_parent(c) else "records"
+        if c in derived:
+            table += f" (looked up from {derived[c]})"
+        rows.append({"column": c, "constant_share": shares[c], "table": table})
+    if mc.target_in_mission:
+        rows += [
+            {"column": TARGET, "constant_share": None, "table": "missions (target coordinates)"},
+            {"column": AT_TARGET, "constant_share": None, "table": "records (at the target?)"},
+            *[
+                {"column": c, "constant_share": None, "table": "records (km from the target)"}
+                for c in OFFSETS
+            ],
+        ]
+    else:
+        rows.append({"column": LATLON, "constant_share": None, "table": "records (coordinates)"})
     return parent, child, pl.DataFrame(rows, infer_schema_length=None)
 
 
 def model_frames(
     df: pl.DataFrame, parent_cols: list[str], child_cols: list[str], cfg: Settings
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Processed records -> (missions, records) in the generator's encoding."""
+    """Processed records -> (missions, records).
+
+    The record table always carries the record's coordinate (``LATLON``). With
+    ``missions.target_in_mission`` the mission table also carries the target and the record
+    table the position relative to it (:func:`relative_to_target`); the generator is then
+    trained without ``LATLON`` (:func:`modelled`).
+    """
     ic, num = cfg.ingest, set(cfg.missions.numeric_columns)
 
     def enc(c: str) -> pl.Expr:
@@ -168,7 +225,101 @@ def model_frames(
         .otherwise(pl.lit(None, pl.String))
         .alias(LATLON),
     )
+    if cfg.missions.target_in_mission:
+        # the coordinate most records of the mission share (ties: the smallest string)
+        target = child.group_by(KEY).agg(
+            pl.col(LATLON).drop_nulls().mode().sort().first().alias(TARGET)
+        )
+        parent = parent.join(target, on=KEY, how="left", maintain_order="left")
+        child = relative_to_target(parent, child)
     return parent, child
+
+
+def relative_to_target(parent: pl.DataFrame, child: pl.DataFrame) -> pl.DataFrame:
+    """Add each record's position relative to its mission's target.
+
+    ``AT_TARGET`` is "yes" when the record has exactly the target coordinate, "no" when it
+    has another one, null without a coordinate. The offsets (km north and east of the
+    target) are set only for "no".
+    """
+    lat0, lon0 = split_latlon(TARGET)
+    lat, lon = split_latlon(LATLON)
+    north, east = offset_km_expr(lat0, lon0, lat, lon)
+    located = pl.col(LATLON).is_not_null() & pl.col(TARGET).is_not_null()
+    off = located & (pl.col(LATLON) != pl.col(TARGET))
+    return (
+        child.join(parent.select(KEY, TARGET), on=KEY, how="left", maintain_order="left")
+        .with_columns(
+            pl.when(off)
+            .then(pl.lit("no"))
+            .when(located)
+            .then(pl.lit("yes"))
+            .otherwise(pl.lit(None, pl.String))
+            .alias(AT_TARGET),
+            pl.when(off).then(north.round(3)).alias(OFFSETS[0]),
+            pl.when(off).then(east.round(3)).alias(OFFSETS[1]),
+        )
+        .drop(TARGET)
+    )
+
+
+def coordinates_from_target(parent: pl.DataFrame, child: pl.DataFrame) -> pl.DataFrame:
+    """Rebuild each record's coordinate (``LATLON``) from the target and the relative position.
+
+    The inverse of :func:`relative_to_target`. A record "at the target" takes the target; a
+    record that is not takes the target moved by its offsets, or no coordinate when the
+    generator gave no offsets.
+    """
+    lat0, lon0 = split_latlon(TARGET)
+    lat, lon = from_offset_km_expr(lat0, lon0, pl.col(OFFSETS[0]), pl.col(OFFSETS[1]))
+    moved = pl.format("{},{}", lat.round(5), lon.round(5))
+    has_offsets = pl.all_horizontal(pl.col(c).is_not_null() for c in OFFSETS)
+    return (
+        child.join(parent.select(KEY, TARGET), on=KEY, how="left", maintain_order="left")
+        .with_columns(
+            pl.when(pl.col(TARGET).is_null())
+            .then(pl.lit(None, pl.String))
+            .when(pl.col(AT_TARGET) == "yes")
+            .then(pl.col(TARGET))
+            .when((pl.col(AT_TARGET) == "no") & has_offsets)
+            .then(moved)
+            .otherwise(pl.lit(None, pl.String))
+            .alias(LATLON)
+        )
+        .drop(TARGET)
+    )
+
+
+def modelled(frame: pl.DataFrame, cfg: Settings) -> pl.DataFrame:
+    """The columns the generator is trained on.
+
+    Derived columns are left out (they are looked up after generation), and so is the
+    record's coordinate when the table holds its position relative to the target.
+    """
+    drop = [c for c in derived_columns(cfg) if c in frame.columns]
+    if AT_TARGET in frame.columns and LATLON in frame.columns:
+        drop.append(LATLON)
+    return frame.drop(drop)
+
+
+def restore(
+    syn_p: pl.DataFrame, syn_c: pl.DataFrame, cfg: Settings
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Generated tables -> the layout of the real ones (the inverse of :func:`modelled`)."""
+    derived = derived_columns(cfg)
+    out = []
+    for frame in (syn_p, syn_c):
+        missing = [
+            c for c, src in derived.items() if src in frame.columns and c not in frame.columns
+        ]
+        if missing:
+            keep = [*frame.columns, *missing]
+            frame = with_derived(frame, cfg).select(keep)
+        out.append(frame)
+    syn_p, syn_c = out
+    if AT_TARGET in syn_c.columns and LATLON not in syn_c.columns and TARGET in syn_p.columns:
+        syn_c = coordinates_from_target(syn_p, syn_c)
+    return syn_p, syn_c
 
 
 def split(
@@ -188,9 +339,9 @@ def split(
 def encodings(cols: list[str], numeric: set[str]) -> list[dict[str, str]]:
     out = []
     for c in cols:
-        if c == LATLON:
+        if c in (LATLON, TARGET):
             t = "TABULAR_LAT_LONG"
-        elif c in numeric:
+        elif c in numeric or c in OFFSETS:
             t = "TABULAR_NUMERIC_AUTO"
         else:
             t = "TABULAR_CATEGORICAL"
@@ -213,7 +364,7 @@ def train_generator(cfg: Settings, mostly: Any, parts: dict[str, pl.DataFrame], 
             "enable_model_report": False,
         }
 
-    p, c = parts["train_parent"], parts["train_child"]
+    p, c = modelled(parts["train_parent"], cfg), modelled(parts["train_child"], cfg)
     # key columns must be listed; the SDK treats them as keys, not as modelled values
     key_col = {"name": KEY, "model_encoding_type": "AUTO"}
     config = {
@@ -271,15 +422,6 @@ class MostlyMissionGenerator:
 
 
 # --------------------------------------------------------------------------- evaluation
-def haversine_km(
-    lat1: np.ndarray, lon1: np.ndarray, lat2: np.ndarray, lon2: np.ndarray
-) -> np.ndarray:
-    p1, p2 = np.radians(lat1), np.radians(lat2)
-    dlat, dlon = p2 - p1, np.radians(lon2 - lon1)
-    a = np.sin(dlat / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dlon / 2) ** 2
-    return 2 * 6371.0088 * np.arcsin(np.sqrt(np.clip(a, 0, 1)))
-
-
 def shuffled(child: pl.DataFrame, seed: int) -> pl.DataFrame:
     """Records dealt out at random to the same missions (sizes kept): no mission structure."""
     return child.with_columns(pl.col(KEY).shuffle(seed=seed))
@@ -306,6 +448,7 @@ def structure(
     )
     j = pts.join(cen.filter(pl.col("k") > 1), on=KEY)
     spread = math.nan
+    within = dict.fromkeys(WITHIN_KM, math.nan)
     if j.height:
         d = j.with_columns(
             pl.Series(
@@ -318,7 +461,9 @@ def structure(
                 ),
             )
         )
-        spread = float(d.group_by(KEY).agg(pl.col("d").max())["d"].median())
+        far = d.group_by(KEY).agg(pl.col("d").max())["d"]
+        spread = float(far.median())
+        within = {km: float((far <= km).mean()) for km in WITHIN_KM}
     hist = np.bincount(np.clip(sizes.to_numpy(), 0, max_records + 1), minlength=max_records + 2)
     return {
         "missions": parent.height,
@@ -331,6 +476,8 @@ def structure(
         "share_over_max": float((sizes > max_records).mean() or 0),
         "coherence": coherence,
         "median_spread_km": spread,
+        # missions with several located records, all of them within this distance of their centroid
+        "within_km": {str(km): v for km, v in within.items()},
         "size_hist": (hist / max(1, hist.sum())).tolist(),
     }
 
@@ -340,10 +487,17 @@ def tvd(p: list[float], q: list[float]) -> float:
 
 
 def qa_frames(df: pl.DataFrame) -> pd.DataFrame:
-    if LATLON not in df.columns:
-        return df.to_pandas()
-    lat, lon = split_latlon()
-    return df.with_columns(lat.alias("LAT"), lon.alias("LON")).drop(LATLON).to_pandas()
+    """A table for mostlyai-qa: coordinates as two numbers, records by their own coordinate.
+
+    The position relative to the target is left out: the report compares where the records
+    are, which is what the two layouts (`missions.target_in_mission`) have in common.
+    """
+    df = df.drop([c for c in (AT_TARGET, *OFFSETS) if c in df.columns])
+    for col, prefix in ((LATLON, ""), (TARGET, "TARGET_")):
+        if col in df.columns:
+            lat, lon = split_latlon(col)
+            df = df.with_columns(lat.alias(f"{prefix}LAT"), lon.alias(f"{prefix}LON")).drop(col)
+    return df.to_pandas()
 
 
 def run_qa(
@@ -520,7 +674,9 @@ def run(
         write_json({"id": g.id, "name": mc.generator_name}, d / "generator.json")
         generator = MostlyMissionGenerator(mostly, g, quiet)
     t = time.perf_counter()
-    syn_p, syn_c = generator.sample(parts["train_parent"].height)
+    syn_p, syn_c = restore(*generator.sample(parts["train_parent"].height), cfg)
+    syn_p = syn_p.select(parts["train_parent"].columns)
+    syn_c = syn_c.select(parts["train_child"].columns)
     timings["generation_s"] = round(time.perf_counter() - t, 1)
     syn_p.write_parquet(d / "synthetic_missions.parquet")
     syn_c.write_parquet(d / "synthetic_records.parquet")
@@ -595,7 +751,9 @@ def finish(
     write_table(coherence_table(res, cat_cols), cfg.paths.tables_dir / "missions_coherence.csv")
     write_json(summary, cfg.paths.tables_dir / "missions_summary.json")
     write_report(cfg, summary, res, cat_cols, fig)
-    mark_stage(cfg, STAGE, ["seed", "missions", "synth"])
+    # a re-evaluation (t0 is None) keeps the run id: the synthetic missions are the same
+    prev = read_marker(cfg, STAGE).get("run_id") if t0 is None else None
+    mark_stage(cfg, STAGE, outputs(cfg), run_id=prev)
     logger.info(
         f"missions done: size TVD {res['size_tvd']:.3f}, records per mission real "
         f"{res['real']['records_per_mission_mean']:.2f} vs synthetic {res['synthetic']['records_per_mission_mean']:.2f}"
@@ -678,6 +836,31 @@ def write_report(
             for a in s["assignment"]
         ],
         "",
+        *(
+            [
+                f"**Target coordinates.** `{TARGET}` is the coordinate most records of the mission share. "
+                f"A record says whether it is at that target (`{AT_TARGET}`) and, if not, how many km north "
+                f"and east of it (`{OFFSETS[0]}`, `{OFFSETS[1]}`); its own coordinate (`{LATLON}`) is rebuilt "
+                "from the two. A generator that draws a coordinate for every record cannot learn that most "
+                "missions strike one point; this layout states it.",
+                "",
+            ]
+            if mc.target_in_mission
+            else []
+        ),
+        *(
+            [
+                "**Looked-up columns.** "
+                + ", ".join(
+                    f"`{c}` follows from `{src}`" for c, src in derived_columns(cfg).items()
+                )
+                + ": these are not generated but looked up in the real records after generation, so a "
+                "synthetic record cannot contradict itself.",
+                "",
+            ]
+            if derived_columns(cfg)
+            else []
+        ),
         "## Structure: real, synthetic and shuffled",
         "",
         "*Shuffled* deals the real holdout records out at random to missions of the same sizes. It is the "
@@ -694,6 +877,10 @@ def write_report(
         f"| single-record missions | {_pct(r['share_single_record'])} | {_pct(y['share_single_record'])} | {_pct(z['share_single_record'])} |",
         f"| missions without records | {_pct(r['share_empty'])} | {_pct(y['share_empty'])} | {_pct(z['share_empty'])} |",
         f"| median target spread (km, max distance to the mission's centroid) | {r['median_spread_km']:.1f} | {y['median_spread_km']:.1f} | {z['median_spread_km']:.1f} |",
+        *[
+            f"| all records within {km} km of the mission's centroid | {_pct(r['within_km'][str(km)])} | {_pct(y['within_km'][str(km)])} | {_pct(z['within_km'][str(km)])} |"
+            for km in WITHIN_KM
+        ],
         *[
             f"| records agree on `{c}` | {_pct(r['coherence'][c])} | {_pct(y['coherence'][c])} | {_pct(z['coherence'][c])} |"
             for c in cols

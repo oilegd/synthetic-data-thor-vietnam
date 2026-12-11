@@ -146,6 +146,48 @@ def test_temporal_gaps_detected(ingested) -> None:
     assert (1971, 8) in months  # under-recorded month
 
 
+def test_each_gap_says_why_it_is_short(ingested) -> None:
+    from thor_synth import ingest
+
+    gaps = pl.read_csv(ingested.paths.tables_dir / "temporal_gaps.csv")
+    assert set(gaps["cause"].unique()) == {"statistical"}  # nothing documented in the fixture
+
+    # 1965-07..09 predate the record, 1967-11 is a documented loss, 1966-08 is just low
+    months = [(y, m) for y in (1965, 1966, 1967) for m in range(1, 13)][6:]
+    low = {(1965, 7): 1, (1965, 8): 2, (1965, 9): 2, (1966, 8): 100, (1967, 11): 10}
+    table = pl.DataFrame(
+        {
+            "year": [y for y, _ in months],
+            "month": [m for _, m in months],
+            "observed": [low.get(ym, 1000) for ym in months],
+        },
+        schema={"year": pl.Int16, "month": pl.Int8, "observed": pl.Int64},
+    )
+    cfg = ingested.model_copy(deep=True)
+    assert cfg.ingest.gaps.coverage_start == dt.date(1965, 10, 1)
+    out = ingest._flag(table, [], cfg)
+    got = {(r["year"], r["month"]): r for r in out.iter_rows(named=True)}
+    causes = {ym: r["cause"] for ym, r in got.items() if r["flagged"]}
+    assert causes == {
+        (1965, 7): "out_of_coverage",
+        (1965, 8): "out_of_coverage",
+        (1965, 9): "out_of_coverage",
+        (1966, 8): "statistical",
+        (1967, 11): "documented_loss",
+    }
+    assert all(r["cause"] is None for r in got.values() if not r["flagged"])
+    # second pass: the short months no longer pull their neighbours' expected volume down
+    assert got[(1965, 10)]["expected"] == 1000 and got[(1965, 12)]["expected"] == 1000
+    assert got[(1967, 11)]["deficit"] == 990
+
+    cfg.ingest.gaps.coverage_start = None  # no stated start: the early months are only low
+    cfg.ingest.gaps.documented = []
+    causes = {
+        r["cause"] for r in ingest._flag(table, [], cfg).iter_rows(named=True) if r["flagged"]
+    }
+    assert causes == {"statistical"}
+
+
 def test_stage_is_idempotent(ingested) -> None:
     from thor_synth import ingest
 

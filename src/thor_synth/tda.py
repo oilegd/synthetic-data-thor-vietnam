@@ -29,6 +29,8 @@ from typing import Any
 import matplotlib.pyplot as plt
 import numpy as np
 import polars as pl
+from gph import ripser_parallel
+from gtda.diagrams import Amplitude, PersistenceEntropy
 from loguru import logger
 from pyproj import Transformer
 from scipy.stats import entropy as _entropy
@@ -49,32 +51,13 @@ from thor_synth.io import (
 
 STAGE = "tda"
 
-# --------------------------------------------------------------------------- backends
-try:  # giotto-ph: fast, multi-threaded Ripser with edge collapse (AGPLv3)
-    from gph import ripser_parallel as _ripser_parallel
-
-    PH_BACKEND = "giotto-ph"
-except ImportError:  # pragma: no cover - fallback documented in docs/methodology.md
-    _ripser_parallel = None
-    PH_BACKEND = "ripser"
-
-try:
-    from gtda.diagrams import Amplitude, PersistenceEntropy
-
-    FEATURE_BACKEND = "giotto-tda"
-except Exception:  # pragma: no cover
-    Amplitude = PersistenceEntropy = None
-    FEATURE_BACKEND = "numpy"
+PH_BACKEND, FEATURE_BACKEND = "giotto-ph", "giotto-tda"  # both AGPLv3, both required
 
 
+# --------------------------------------------------------------------------- persistence
 def compute_persistence(X: np.ndarray, thresh: float, n_threads: int = -1) -> list[np.ndarray]:
     """Vietoris-Rips persistence (H0, H1) as a list of (n, 2) [birth, death] arrays."""
-    if _ripser_parallel is not None:
-        res = _ripser_parallel(X, maxdim=1, thresh=thresh, collapse_edges=True, n_threads=n_threads)
-    else:  # pragma: no cover
-        from ripser import ripser
-
-        res = ripser(X, maxdim=1, thresh=thresh)
+    res = ripser_parallel(X, maxdim=1, thresh=thresh, collapse_edges=True, n_threads=n_threads)
     return [np.asarray(d, dtype=float) for d in res["dgms"]]
 
 
@@ -90,6 +73,7 @@ def to_giotto(dgms: list[np.ndarray], infinity: float) -> np.ndarray:
     return np.vstack(rows)[None]
 
 
+# the two definitions below are not used by the stage: the tests compare giotto-tda with them
 def entropy_np(dg: np.ndarray, dim: int) -> float:
     life = dg[0][dg[0][:, 2] == dim]
     life = life[:, 1] - life[:, 0]
@@ -104,16 +88,11 @@ def wasserstein_amplitude_np(dg: np.ndarray, dim: int, p: float = 2.0) -> float:
 def diagram_features(dgms: list[np.ndarray], thresh: float, sig: float) -> dict[str, float]:
     dg = to_giotto(dgms, thresh)
     out: dict[str, float] = {}
-    if FEATURE_BACKEND == "giotto-tda":
-        pe = PersistenceEntropy(nan_fill_value=-1.0).fit_transform(dg)[0]
-        aw = Amplitude(metric="wasserstein", metric_params={"p": 2}).fit_transform(dg)[0]
-        al = Amplitude(
-            metric="landscape", metric_params={"p": 2, "n_layers": 1, "n_bins": 200}
-        ).fit_transform(dg)[0]
-    else:  # pragma: no cover
-        pe = [entropy_np(dg, 0), entropy_np(dg, 1)]
-        aw = [wasserstein_amplitude_np(dg, 0), wasserstein_amplitude_np(dg, 1)]
-        al = [np.nan, np.nan]
+    pe = PersistenceEntropy(nan_fill_value=-1.0).fit_transform(dg)[0]
+    aw = Amplitude(metric="wasserstein", metric_params={"p": 2}).fit_transform(dg)[0]
+    al = Amplitude(
+        metric="landscape", metric_params={"p": 2, "n_layers": 1, "n_bins": 200}
+    ).fit_transform(dg)[0]
     h0, h1 = dgms[0], dgms[1]
     death1 = np.where(np.isfinite(h1[:, 1]), h1[:, 1], thresh) if len(h1) else np.array([])
     life1 = (death1 - h1[:, 0]) if len(h1) else np.array([])
@@ -630,11 +609,6 @@ def outputs(cfg: Settings) -> list[Path]:
 def run(cfg: Settings, force: bool = False) -> None:
     if stage_done(cfg, STAGE, outputs(cfg), force):
         return
-    logger.info(f"TDA backends: persistence={PH_BACKEND}, features={FEATURE_BACKEND}")
-    if PH_BACKEND != "giotto-ph":
-        logger.warning(
-            "giotto-ph unavailable: falling back to ripser (single-threaded, no edge collapse)"
-        )
     df, keep = monthly_features(cfg)
     write_table(df, cfg.paths.tables_dir / "tda_monthly_features.csv")
     cfg.paths.tda_dir.mkdir(parents=True, exist_ok=True)
@@ -658,7 +632,7 @@ def run(cfg: Settings, force: bool = False) -> None:
     }
     write_json(summary, cfg.paths.tables_dir / "tda_summary.json")
     _write_report(cfg, df, figs, mapper, reg)
-    mark_stage(cfg, STAGE, ["tda"])
+    mark_stage(cfg, STAGE, outputs(cfg))
     logger.info(f"tda done: {len(keep)} monthly diagrams, Mapper {mapper['nodes']} nodes")
 
 

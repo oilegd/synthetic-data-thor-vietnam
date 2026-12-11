@@ -83,12 +83,13 @@ def compute_tables(lf: pl.LazyFrame, cfg: Settings) -> dict[str, pl.DataFrame]:
             (pl.col("WEAPONTYPEWEIGHT").fill_null(0) <= 0).sum().alias("zero_or_missing_weight"),
             pl.col("NUMWEAPONSDELIVERED").is_null().sum().alias("missing_count"),
         ),
-        "country_by_service": lf.group_by("TGTCOUNTRY", "MILSERVICE").agg(
-            pl.len().alias("records")
-        ),
+        # every table in a fixed row order: the same data give the same files on every run
+        "country_by_service": lf.group_by("TGTCOUNTRY", "MILSERVICE")
+        .agg(pl.len().alias("records"))
+        .sort("TGTCOUNTRY", "MILSERVICE", nulls_last=True),
         "period_by_year": lf.group_by("year", "PERIODOFDAY")
         .agg(pl.len().alias("records"))
-        .sort("year"),
+        .sort("year", "PERIODOFDAY", nulls_last=True),
     }
     for stem, col in TOP_DIMS.items():
         if col in names:
@@ -474,4 +475,4 @@ def run(cfg: Settings, force: bool = False, view: str | None = None) -> None:
     }
     path = write_report(tables, figs, cfg)
     logger.info(f"describe done: {len(tables)} tables, {len(figs)} figures, report {path}")
-    mark_stage(cfg, stage, ["describe"])
+    mark_stage(cfg, stage, outputs(cfg))

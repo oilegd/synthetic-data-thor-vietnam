@@ -30,7 +30,6 @@ import itertools
 import json
 import logging
 import math
-import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -45,6 +44,7 @@ from pydantic import BaseModel, ConfigDict
 
 from thor_synth import plotting
 from thor_synth.config import OUT_OF_RANGE_PHASE, Settings, Severity
+from thor_synth.geo import boundary_file, country_masks, country_status, haversine_km_expr
 from thor_synth.io import (
     ID_COL,
     list_partitions,
@@ -190,6 +190,21 @@ class TonnageRef(BaseModel):
     url: str = ""
     verified: bool = False
     expected_ratio: tuple[float, float] = (0.2, 1.25)
+    years: tuple[int, int] | None = None  # first and last year the figure covers
+
+
+class CountRef(BaseModel):
+    """A record count someone else reports for the same file."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    value: float
+    where: str | None = None  # SQL condition on the processed columns; None = every record
+    tolerance: float = 0.05  # relative difference still called agreement
+    claim: str = ""
+    source: str
+    url: str = ""
+    verified: bool = False
 
 
 class GapRef(BaseModel):
@@ -205,6 +220,7 @@ class GapRef(BaseModel):
 class References(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tonnage: list[TonnageRef] = []
+    counts: list[CountRef] = []
     reported_gaps: list[GapRef] = []
 
 
@@ -1169,7 +1185,7 @@ def check_consistency(ctx: Ctx) -> list[Check]:
     # datum copy (Indian 1960) vs WGS84: shifts are a few hundred metres
     dlat, dlon = q.datum_columns.get("lat"), q.datum_columns.get("lon")
     if dlat and dlon and not ctx.missing(dlat, dlon, ic.lat_column, ic.lon_column):
-        km = _haversine_km(_num(dlat), _num(dlon), _num(ic.lat_column), _num(ic.lon_column))
+        km = haversine_km_expr(_num(dlat), _num(dlon), _num(ic.lat_column), _num(ic.lon_column))
         both = pl.all_horizontal(
             [_num(c).is_not_null() for c in (dlat, dlon, ic.lat_column, ic.lon_column)]
         )
@@ -1209,14 +1225,6 @@ def check_consistency(ctx: Ctx) -> list[Check]:
     out.extend(check_period_vs_time(ctx))
     out.extend(check_country_vs_coords(ctx))
     return out
-
-
-def _haversine_km(lat1: pl.Expr, lon1: pl.Expr, lat2: pl.Expr, lon2: pl.Expr) -> pl.Expr:
-    r = math.pi / 180
-    a = ((lat2 - lat1) * r / 2).sin() ** 2 + (lat1 * r).cos() * (lat2 * r).cos() * (
-        (lon2 - lon1) * r / 2
-    ).sin() ** 2
-    return 2 * 6371.0 * a.sqrt().arcsin()
 
 
 def check_period_vs_time(ctx: Ctx) -> list[Check]:
@@ -1268,76 +1276,6 @@ def check_period_vs_time(ctx: Ctx) -> list[Check]:
 
 
 # --------------------------------------------------------------------------- boundaries
-def boundary_file(cfg: Settings) -> Path | None:
-    """Cached Natural Earth countries file (downloaded once; public domain)."""
-    b = cfg.quality.boundaries
-    path = cfg.paths.external_dir / b.file
-    if path.exists():
-        return path
-    if not b.url:
-        return None
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(path.suffix + ".part")
-        with urllib.request.urlopen(b.url, timeout=60) as resp, open(tmp, "wb") as fh:
-            fh.write(resp.read())
-        tmp.replace(path)
-        logger.info(f"downloaded country boundaries to {path}")
-        return path
-    except Exception as e:  # offline or blocked: the check is skipped
-        logger.warning(f"country boundaries unavailable ({e}); skipping the country check")
-        return None
-
-
-def country_masks(
-    cfg: Settings, path: Path
-) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], dict]:
-    """Rasterise each configured country (exact and buffered) on a regular lat/lon grid."""
-    import geopandas as gpd
-    import shapely
-
-    b, bb = cfg.quality.boundaries, cfg.ingest.bbox
-    gdf = gpd.read_file(path)
-    if b.name_field not in gdf.columns:
-        raise KeyError(f"{b.name_field!r} not in boundary file columns {list(gdf.columns)[:10]}")
-    r = b.resolution_deg
-    lons = np.arange(bb.lon_min + r / 2, bb.lon_max, r)
-    lats = np.arange(bb.lat_min + r / 2, bb.lat_max, r)
-    X, Y = np.meshgrid(lons, lats)
-    buf = b.buffer_km / 111.0
-    exact, buffered = {}, {}
-    wanted = set(b.countries.values())
-    for name in sorted(wanted - set(gdf[b.name_field])):
-        logger.warning(f"country {name!r} not found in {path.name}")
-    box = shapely.box(bb.lon_min, bb.lat_min, bb.lon_max, bb.lat_max)
-    # every country in the box is located (so "none" really means sea); buffers only where tested
-    for name, geom in gdf.groupby(b.name_field)["geometry"]:
-        g = shapely.union_all(geom.values)
-        if not g.intersects(box):
-            continue
-        exact[name] = shapely.contains_xy(g, X, Y)
-        if name in wanted:
-            buffered[name] = shapely.contains_xy(g.buffer(buf), X, Y)
-    grid = {"lon0": bb.lon_min, "lat0": bb.lat_min, "res": r, "shape": X.shape}
-    return exact, buffered, grid
-
-
-def locate(
-    lat: np.ndarray, lon: np.ndarray, masks: dict[str, np.ndarray], grid: dict
-) -> np.ndarray:
-    """Name of the (first) country mask each point falls in, '' when none."""
-    iy = np.floor((lat - grid["lat0"]) / grid["res"]).astype(np.int64)
-    ix = np.floor((lon - grid["lon0"]) / grid["res"]).astype(np.int64)
-    h, w = grid["shape"]
-    inside = (iy >= 0) & (iy < h) & (ix >= 0) & (ix < w)
-    out = np.full(lat.shape, "", dtype=object)
-    for name, m in masks.items():
-        hit = np.zeros(lat.shape, dtype=bool)
-        hit[inside] = m[iy[inside], ix[inside]]
-        out[(out == "") & hit] = name
-    return out
-
-
 def check_country_vs_coords(ctx: Ctx) -> list[Check]:
     b, ic = ctx.q.boundaries, ctx.cfg.ingest
     cid = "consistency.country_vs_coordinates"
@@ -1352,46 +1290,23 @@ def check_country_vs_coords(ctx: Ctx) -> list[Check]:
     if path is None:
         return [skipped(cid, "consistency", title, "boundary file unavailable (offline?)")]
     with timed("country boundaries: rasterise and locate"):
-        exact, buffered, grid = country_masks(ctx.cfg, path)
+        masks = country_masks(ctx.cfg, path)
         df = _c(
             ctx.lf.filter(
                 pl.col("is_valid_coord") & pl.col("TGTCOUNTRY").is_in(list(b.countries))
             ).select(ID_COL, "TGTCOUNTRY", ic.lat_column, ic.lon_column)
         )
-        lat, lon = df[ic.lat_column].to_numpy(), df[ic.lon_column].to_numpy()
         stated = df["TGTCOUNTRY"].to_numpy()
-        expected = np.array([b.countries[s] for s in stated], dtype=object)
-        ok = np.zeros(len(df), dtype=bool)
-        tol = b.buffer_km / 111.0
-        for name, m in buffered.items():
-            sel = expected == name
-            if not sel.any():
-                continue
-            iy = np.floor((lat[sel] - grid["lat0"]) / grid["res"]).astype(np.int64)
-            ix = np.floor((lon[sel] - grid["lon0"]) / grid["res"]).astype(np.int64)
-            h, w = grid["shape"]
-            inside = (iy >= 0) & (iy < h) & (ix >= 0) & (ix < w)
-            hit = np.zeros(sel.sum(), dtype=bool)
-            hit[inside] = m[iy[inside], ix[inside]]
-            ok[sel] = hit
-        for s, side in b.split.items():  # North / South Vietnam: the 17th-parallel line
-            sel = stated == s
-            if side == "north":
-                ok[sel] &= lat[sel] >= b.split_lat - tol
-            else:
-                ok[sel] &= lat[sel] <= b.split_lat + tol
-        found = locate(lat, lon, exact, grid)
+        expected, found, outcome = country_status(
+            ctx.cfg, masks, df[ic.lat_column].to_numpy(), df[ic.lon_column].to_numpy(), stated
+        )
     res = pl.DataFrame(
-        {"TGTCOUNTRY": stated, "expected": expected, "located_in": found, "ok": ok}
-    ).with_columns(
-        pl.when(pl.col("ok"))
-        .then(pl.lit("consistent"))
-        .when(pl.col("located_in") == "")
-        .then(pl.lit("at_sea"))
-        .when(pl.col("located_in") == pl.col("expected"))
-        .then(pl.lit("wrong_side"))  # right country, wrong side of the demarcation line
-        .otherwise(pl.lit("other_country"))
-        .alias("outcome")
+        {
+            "TGTCOUNTRY": stated,
+            "expected": expected,
+            "located_in": found,
+            "outcome": pl.Series(outcome, dtype=pl.String),
+        }
     )
     table = (
         res.group_by("TGTCOUNTRY")
@@ -1632,7 +1547,7 @@ def _comparison_levels(ctx: Ctx, cols: list[str]) -> dict[str, pl.Expr]:
             level = level.otherwise(2)
             null = a.is_null() | b.is_null()
         elif name == "distance":
-            km = _haversine_km(pl.col(lat), pl.col(lon), pl.col(f"{lat}_r"), pl.col(f"{lon}_r"))
+            km = haversine_km_expr(pl.col(lat), pl.col(lon), pl.col(f"{lat}_r"), pl.col(f"{lon}_r"))
             level = pl.lit(len(sp.distance_km))
             for i, t in reversed(list(enumerate(sp.distance_km))):
                 level = pl.when(km <= t).then(i).otherwise(level)
@@ -2327,14 +2242,21 @@ def check_accuracy(ctx: Ctx) -> list[Check]:
     dim, out = "accuracy", []
     refs = load_references(ctx.cfg.paths.references_file)
     need = ["TGTCOUNTRY", "WEAPONTYPECLASS", "NUMWEAPONSDELIVERED", "WEAPONTYPEWEIGHT"]
-    if refs.tonnage and not ctx.missing(*need):
+    if refs.tonnage and not ctx.missing(*need, "year"):
         tons = _c(
-            ctx.lf.group_by("TGTCOUNTRY").agg(tonnage_expr(ctx.cfg).sum().alias("proxy_tons"))
+            ctx.lf.group_by("TGTCOUNTRY", "year").agg(
+                tonnage_expr(ctx.cfg).sum().alias("proxy_tons")
+            )
         )
-        proxy = dict(zip(tons["TGTCOUNTRY"].to_list(), tons["proxy_tons"].to_list(), strict=True))
         rows = []
         for ref in refs.tonnage:
-            p = float(proxy.get(ref.country) or 0.0)
+            # a figure published for a period is compared with the same years of the record
+            y0, y1 = ref.years or (-(10**6), 10**6)
+            p = float(
+                tons.filter(
+                    (pl.col("TGTCOUNTRY") == ref.country) & pl.col("year").is_between(y0, y1)
+                )["proxy_tons"].sum()
+            )
             published = ref.value * ctx.q.data_fraction
             ratio = p / published if published else float("nan")
             lo, hi = ref.expected_ratio
@@ -2346,6 +2268,7 @@ def check_accuracy(ctx: Ctx) -> list[Check]:
                     "published_scaled": published,
                     "ratio": ratio,
                     "period": ref.period,
+                    "years_compared": f"{ref.years[0]}-{ref.years[1]}" if ref.years else "all",
                     "source": ref.source,
                     "verified": ref.verified,
                 }
@@ -2372,6 +2295,8 @@ def check_accuracy(ctx: Ctx) -> list[Check]:
         out.append(
             skipped("accuracy.tonnage", dim, "Tonnage vs published figures", "columns missing")
         )
+
+    out.extend(check_counts(ctx, refs))
 
     flagged = set(ctx.facts.get("flagged_months", [])) | set(ctx.facts.get("source_gaps", []))
     if refs.reported_gaps and not ctx.missing("year", "month"):
@@ -2402,6 +2327,216 @@ def check_accuracy(ctx: Ctx) -> list[Check]:
             )
         )
     out.extend(check_glossaries(ctx))
+    return out
+
+
+def check_counts(ctx: Ctx, refs: References) -> list[Check]:
+    """Record counts other people report for the file, next to the same count here.
+
+    These never fail or warn: a count that differs says that the two files, or the two ways
+    of counting, differ, and that is worth knowing before comparing results.
+    """
+    dim, out, rows = "accuracy", [], []
+    for ref in refs.counts:
+        cid = f"accuracy.count.{ref.name}"
+        title = f"Record count `{ref.name}` vs the published count"
+        cond = pl.sql_expr(ref.where) if ref.where else pl.lit(True)
+        missing = ctx.missing(*cond.meta.root_names())
+        if missing:
+            out.append(
+                skipped(cid, dim, title, f"not in this layout: {', '.join(sorted(missing))}")
+            )
+            continue
+        got = int(_c(ctx.lf.filter(cond).select(pl.len())).item())
+        published = ref.value * ctx.q.data_fraction
+        diff = (got - published) / published if published else float("nan")
+        ok = abs(diff) <= ref.tolerance
+        rows.append(
+            {
+                "name": ref.name,
+                "records": got,
+                "published": ref.value,
+                "difference": diff,
+                "agrees": ok,
+                "where": ref.where or "(every record)",
+                "source": ref.source,
+                "verified": ref.verified,
+            }
+        )
+        out.append(
+            Check(
+                cid,
+                dim,
+                title,
+                "info",
+                judge(ok, "info"),
+                observed=f"{got:,} vs {num(round(published))} ({got - published:+,.0f}; {diff:+.2%})"
+                + (f"; published x {ctx.q.data_fraction}" if ctx.q.data_fraction != 1 else ""),
+                expected=f"within {pct(ref.tolerance)}",
+                details=f"{ref.claim} Counted as: {ref.where or 'every record'}. Source: {ref.source}"
+                f"{'' if ref.verified else ' (secondary, not verified here)'}",
+            )
+        )
+    if rows:
+        ctx.tables["dq_counts_vs_references"] = pl.DataFrame(rows)
+    return out
+
+
+# =========================================================================== load weights
+def check_weights(ctx: Ctx) -> list[Check]:
+    """Recorded load weights against count x unit weight, per source system.
+
+    Three patterns that a weight recorded ten times too large leaves behind: every figure of
+    one source system ends in zero, the load weight is about ten times the number of weapons
+    times their unit weight, and heavy bombers carry more than the aircraft can lift. The
+    Cambodia tonnage was revised for this reason (``config/references.yaml``).
+    """
+    wc, dim, out = ctx.q.weights, "consistency", []
+    if not wc.enabled:
+        return out
+    missing = ctx.missing(wc.loaded_column, wc.count_column, wc.unit_column)
+    if missing:
+        reason = f"columns missing: {', '.join(missing)}"
+        return [
+            skipped("consistency.load_weight", dim, "Load weight vs count x unit weight", reason)
+        ]
+    src = ctx.q.source_column
+    by_source = bool(src) and src in ctx.names
+    key = pl.col(src).cast(pl.String).fill_null("(none)") if by_source else pl.lit("all records")
+    load, n, w = _num(wc.loaded_column), _num(wc.count_column), _num(wc.unit_column)
+    has = load > 0
+    both = has & (n > 0) & (w > 0)
+    ratio = load / (n * w)
+    lo, hi = wc.ratio_range
+    t = _c(
+        ctx.lf.group_by(key.alias("source")).agg(
+            pl.len().alias("records"),
+            has.sum().alias("with_load_weight"),
+            (has & (load % 10 == 0)).sum().alias("ending_in_zero"),
+            both.sum().alias("with_count_and_unit_weight"),
+            ratio.filter(both).quantile(0.1).alias("ratio_p10"),
+            ratio.filter(both).median().alias("ratio_median"),
+            ratio.filter(both).quantile(0.9).alias("ratio_p90"),
+        )
+    ).sort("records", "source", descending=[True, False])
+    t = t.with_columns(
+        pl.when(pl.col("with_load_weight") > 0)
+        .then(pl.col("ending_in_zero") / pl.col("with_load_weight"))
+        .alias("share_ending_in_zero")
+    )
+    ctx.tables["dq_weight_reconciliation"] = t
+    rows = t.to_dicts()
+    unit = "source system" if by_source else "store"
+    why = (
+        "A weight recorded ten times too large leaves this pattern; it is the error reported "
+        "for the Cambodia tonnage (`config/references.yaml`). The tonnage proxy of "
+        "`thor describe` uses count x unit weight and never this column."
+    )
+
+    judged = [r for r in rows if r["with_load_weight"] >= wc.min_rows]
+    title = f"Load weights of a {unit} do not all end in zero"
+    if not judged:
+        reason = f"no {unit} with {wc.min_rows:,} load weights"
+        out.append(skipped("consistency.load_weight_trailing_zero", dim, title, reason))
+    else:
+        bad = [r for r in judged if r["share_ending_in_zero"] > wc.max_trailing_zero_share]
+        out.append(
+            Check(
+                "consistency.load_weight_trailing_zero",
+                dim,
+                title,
+                "warn",
+                judge(not bad, "warn"),
+                observed="; ".join(
+                    f"{r['source']}: {pct(r['share_ending_in_zero'])} of {r['with_load_weight']:,}"
+                    for r in judged
+                ),
+                expected=f"<= {pct(wc.max_trailing_zero_share, 0)} per {unit}",
+                affected=sum(r["with_load_weight"] for r in bad),
+                scope=sum(r["with_load_weight"] for r in judged),
+                details=why,
+            )
+        )
+
+    judged = [r for r in rows if r["with_count_and_unit_weight"] >= wc.min_rows]
+    title = "Load weight agrees with count x unit weight"
+    if not judged:
+        reason = f"no {unit} with {wc.min_rows:,} records holding all three figures"
+        out.append(skipped("consistency.load_weight_vs_count", dim, title, reason))
+    else:
+        bad = [r for r in judged if not lo <= r["ratio_median"] <= hi]
+        out.append(
+            Check(
+                "consistency.load_weight_vs_count",
+                dim,
+                title,
+                "warn",
+                judge(not bad, "warn"),
+                observed="; ".join(
+                    f"{r['source']}: median ratio {r['ratio_median']:.2f} "
+                    f"(P10 {r['ratio_p10']:.2f}, P90 {r['ratio_p90']:.2f}, "
+                    f"n={r['with_count_and_unit_weight']:,})"
+                    for r in judged
+                ),
+                expected=f"median ratio in [{lo:g}, {hi:g}] per {unit}",
+                affected=sum(r["with_count_and_unit_weight"] for r in bad),
+                scope=sum(r["with_count_and_unit_weight"] for r in judged),
+                details=why,
+            )
+        )
+
+    if not wc.heavy_bombers or ctx.missing(wc.aircraft_column, "AIRCRAFT_ROOT"):
+        return out
+    ac = _num(wc.aircraft_column)
+    bomber = pl.col("AIRCRAFT_ROOT").is_in(wc.heavy_bombers) & (ac > 0)
+    limit = wc.max_tons_per_aircraft * 2000.0
+    bases = {
+        "recorded": ("the recorded load weight", bomber & has, load / ac),
+        "count_x_unit": ("count x unit weight", bomber & (n > 0) & (w > 0), n * w / ac),
+    }
+    r = _c(
+        ctx.lf.select(
+            *[ok.sum().alias(f"n_{k}") for k, (_, ok, _) in bases.items()],
+            *[(ok & (v > limit)).sum().alias(f"bad_{k}") for k, (_, ok, v) in bases.items()],
+            *[v.filter(ok).median().alias(f"median_{k}") for k, (_, ok, v) in bases.items()],
+        )
+    ).row(0, named=True)
+    names = ", ".join(wc.heavy_bombers)
+    for k, (label, ok, v) in bases.items():
+        cid = f"consistency.bomber_load.{k}"
+        title = f"Load per aircraft ({names}) from {label}"
+        scope = int(r[f"n_{k}"] or 0)
+        if scope == 0:
+            out.append(skipped(cid, dim, title, f"no {names} record with the figures needed"))
+            continue
+        bad_n = int(r[f"bad_{k}"] or 0)
+        share = bad_n / scope
+        out.append(
+            Check(
+                cid,
+                dim,
+                title,
+                "warn",
+                judge(share <= wc.max_overload_share, "warn"),
+                observed=f"{pct(share)} above {wc.max_tons_per_aircraft:g} tons "
+                f"(median {r[f'median_{k}'] / 2000:.1f} tons per aircraft)",
+                expected=f"<= {pct(wc.max_overload_share, 0)} above {wc.max_tons_per_aircraft:g} tons of 2,000 lb",
+                affected=bad_n,
+                scope=scope,
+                examples=ctx.examples(
+                    ctx.lf.filter(ok & (v > limit)),
+                    [
+                        "AIRCRAFT_ROOT",
+                        wc.aircraft_column,
+                        wc.loaded_column,
+                        wc.count_column,
+                        wc.unit_column,
+                    ],
+                )
+                if bad_n
+                else "",
+            )
+        )
     return out
 
 
@@ -2702,6 +2837,7 @@ SUITE: list[Callable[[Ctx], list[Check]]] = [
     check_coverage,  # before validity/consistency: finds placeholder times they exclude
     check_validity,
     check_consistency,
+    check_weights,
     check_uniqueness,
     check_near_duplicates,  # after the rule-based duplicates it is compared with
     check_accuracy,
@@ -2830,7 +2966,10 @@ def write_report(cfg: Settings, suite: Suite) -> Path:
                 if isinstance(v, float) and v.is_integer() and abs(v) >= 1:
                     cells.append(f"{v:,.0f}")
                 elif isinstance(v, float):
-                    cells.append(f"{v:.3f}" if abs(v) < 10 else f"{v:,.0f}")
+                    digits = 3 if abs(v) < 10 else 2 if abs(v) < 100 else 0
+                    cells.append(f"{v:,.{digits}f}")
+                elif v is None:
+                    cells.append("")
                 elif isinstance(v, int) and not isinstance(v, bool):
                     cells.append(str(v) if name in CALENDAR_COLS else f"{v:,}")
                 else:
@@ -2901,8 +3040,14 @@ def write_report(cfg: Settings, suite: Suite) -> Path:
     table(
         "dq_tonnage_vs_references",
         "Tonnage proxy vs published figures",
-        ["country", "proxy_tons", "published", "ratio", "period", "verified"],
+        ["country", "proxy_tons", "published", "ratio", "period", "years_compared", "verified"],
     )
+    table(
+        "dq_counts_vs_references",
+        "Record counts vs published counts",
+        ["name", "records", "published", "difference", "agrees", "verified"],
+    )
+    table("dq_weight_reconciliation", "Load weight vs count x unit weight, by source system")
     if "null_by_source" in suite.figures:
         lines += [
             "",
@@ -2960,7 +3105,7 @@ def run(cfg: Settings, force: bool = False) -> Suite | None:
     logger.info(
         f"quality done: {c['fail']} fail, {c['warn']} warn, {c['info']} info, {c['pass']} pass, {c['skipped']} skipped -> {path}"
     )
-    mark_stage(cfg, STAGE, ["ingest", "quality"])
+    mark_stage(cfg, STAGE, outputs(cfg))
     return suite
 
 

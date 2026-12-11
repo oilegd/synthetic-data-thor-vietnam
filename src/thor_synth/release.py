@@ -31,7 +31,7 @@ from loguru import logger
 from thor_synth import __version__
 from thor_synth import card as C
 from thor_synth.config import Settings
-from thor_synth.io import ID_COL, _marker, mark_stage, require
+from thor_synth.io import ID_COL, mark_stage, read_marker, require, stage_state
 
 STAGE = "release"
 LOCAL_PATH = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/Users/|/home/")
@@ -153,18 +153,29 @@ def verify(cfg: Settings, out: Path) -> dict[str, Any]:
     return {"subsets": got, "rows": sum(got.values())}
 
 
+def outputs(cfg: Settings) -> list[Path]:
+    return [release_dir(cfg) / n for n in (*DOCS, "release_summary.json")]
+
+
 def built_for(cfg: Settings) -> str | None:
-    """The dataset id the current release folder was built for (None: not built)."""
-    marker = _marker(cfg, STAGE)
-    needed = [*DOCS, "release_summary.json"]
-    if not marker.exists() or not all((release_dir(cfg) / n).exists() for n in needed):
+    """The dataset id the current release folder was built for (None: not built, or stale).
+
+    Stale means the filled store, the card settings or the release settings changed since.
+    """
+    if stage_state(cfg, STAGE, outputs(cfg)) is not None:
         return None
-    return json.loads(marker.read_text()).get("repo_id")
+    return read_marker(cfg, STAGE).get("repo_id")
 
 
 def build(cfg: Settings, repo_id: str) -> dict[str, Any]:
     if cfg.card.store != "filled":
         raise RuntimeError("thor release publishes the filled store; set card.store: filled")
+    fill = read_marker(cfg, "fill")
+    if fill and not fill.get("complete", True):
+        raise RuntimeError(
+            f"the filled store holds only the modes {fill.get('modes')}: run `thor fill` "
+            "without --mode before releasing it"
+        )
     out = release_dir(cfg)
     out.mkdir(parents=True, exist_ok=True)
     data = write_data(cfg, out)
@@ -178,7 +189,7 @@ def build(cfg: Settings, repo_id: str) -> dict[str, Any]:
         **check,
     }
     (out / "release_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    mark_stage(cfg, STAGE, ["card", "release", "fill"], repo_id=repo_id)
+    mark_stage(cfg, STAGE, outputs(cfg), repo_id=repo_id)
     logger.info(f"release: {out} checked ({check['rows']:,} rows) for {repo_id}")
     return summary
 

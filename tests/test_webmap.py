@@ -120,6 +120,47 @@ def test_stage_end_to_end(ingested: Settings) -> None:
     assert W.run(ingested) is None  # up to date
 
 
+def test_libraries_are_written_next_to_the_page(
+    ingested: Settings, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = ingested.model_copy(deep=True)
+    cfg.site.vendor = True
+    cfg.paths.external_dir = tmp_path / "external"
+    asked: list[str] = []
+
+    def fake_fetch(url: str) -> bytes:
+        asked.append(url)
+        return f"/* {url} */".encode()
+
+    monkeypatch.setattr(W, "fetch", fake_fetch)
+    site = tmp_path / "site"
+    digests = W.vendor_libraries(cfg, site)
+    assert digests is not None and set(digests) == {*W.LIBRARIES, *W.LICENCES}
+    sc = cfg.site
+    assert f"https://unpkg.com/maplibre-gl@{sc.maplibre_version}/dist/maplibre-gl.js" in asked
+    assert f"https://unpkg.com/pmtiles@{sc.pmtiles_js_version}/dist/pmtiles.js" in asked
+    for name in digests:
+        assert (site / W.VENDOR_DIR / name).exists()
+    W.vendor_libraries(cfg, site)  # the second time nothing is downloaded
+    assert len(asked) == len(digests)
+    page = W.write_page(cfg, site / "index.html", {"a": 1}, "sub", vendored=True).read_text()
+    assert 'src="vendor/maplibre-gl.js"' in page and 'href="vendor/maplibre-gl.css"' in page
+    assert "unpkg.com" not in page and "__LIBRARIES__" not in page
+    # switched off, or offline: the page names the same versions on the CDN
+    off = cfg.model_copy(deep=True)
+    off.site.vendor = False
+    assert W.vendor_libraries(off, tmp_path / "other") is None
+
+    def offline(url: str) -> bytes:
+        raise OSError("no network")
+
+    monkeypatch.setattr(W, "fetch", offline)
+    cfg.paths.external_dir = tmp_path / "empty"
+    assert W.vendor_libraries(cfg, tmp_path / "other") is None
+    page = W.write_page(cfg, site / "index.html", {"a": 1}, "sub").read_text()
+    assert f"https://unpkg.com/maplibre-gl@{sc.maplibre_version}/dist/maplibre-gl.js" in page
+
+
 def test_range_server_serves_byte_ranges(tmp_path) -> None:
     (tmp_path / "a.bin").write_bytes(bytes(range(100)))
     server = W.make_server(tmp_path, 0)

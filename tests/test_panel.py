@@ -179,6 +179,39 @@ def test_forecast_beats_persistence_on_an_autoregressive_panel(cfg: Settings) ->
     assert P._month_list(fz["unrecorded_months"]) == "1967-07, 1973-05 to 1975-12"
 
 
+def test_poisson_scores_on_known_values() -> None:
+    from scipy.stats import poisson
+
+    y = np.array([0.0, 3.0, 10.0, 2.0, 0.0])
+    mu = np.array([0.4, 2.5, 4.0, 0.0, 0.0])
+    # CRPS from its definition: sum over k of (F(k) - 1[k >= y])^2
+    ks = np.arange(0, 400)
+    by_hand = [
+        float(np.sum((poisson.cdf(ks, m) - (ks >= v)) ** 2)) if m > 0 else abs(v)
+        for v, m in zip(y, mu, strict=True)
+    ]
+    assert P.poisson_crps(y, mu) == pytest.approx(by_hand, abs=1e-9)
+    assert P.poisson_crps(y, mu)[3] == 2.0  # no spread: the absolute error
+    # the median of a small mean is 0; a mean of 0 is a forecast of exactly nothing
+    assert P.poisson_quantile(np.array([0.4, 2.5, 0.0]), 0.5).tolist() == [0.0, 2.0, 0.0]
+    lo, hi = np.array([1.0, 1.0, 1.0]), np.array([5.0, 5.0, 5.0])
+    got = P.interval_score(np.array([3.0, 0.0, 7.0]), lo, hi, level=0.9)
+    assert got.tolist() == pytest.approx([4.0, 4.0 + 20 * 1, 4.0 + 20 * 2])
+
+    m = P.forecast_metrics(y, mu, np.zeros(5, dtype=int), k=2)
+    assert m["mae"] == pytest.approx(np.mean(np.abs(y - np.array([0, 2, 4, 0, 0]))))
+    assert m["mae_of_mean"] == pytest.approx(np.mean(np.abs(y - mu)))
+    assert m["crps"] == pytest.approx(np.mean(by_hand))
+    assert 0 <= m["interval_coverage"] <= 1
+    # a sparse panel: the mean loses on absolute error to the same forecast's median
+    rng = np.random.default_rng(0)
+    truth = rng.poisson(0.3, 5000).astype(float)
+    flat = np.full(5000, 0.3)
+    s = P.forecast_metrics(truth, flat, np.zeros(5000, dtype=int), k=5)
+    assert s["mae"] < s["mae_of_mean"]
+    assert s["interval_coverage"] > 0.9 and s["crps"] < s["mae"]
+
+
 def test_forecast_frame_uses_only_the_past() -> None:
     Y = np.arange(2 * 30, dtype=float).reshape(2, 30)
     w = P.weights({0: [1], 1: [0]}).sparse.tocsr().astype(float)

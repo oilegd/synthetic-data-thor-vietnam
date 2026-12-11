@@ -13,6 +13,7 @@ tonnage:
     value: 500000
     unit: tons
     period: "1965-1973"
+    years: [1965, 1973]      # the proxy is summed over these years only
     claim: >-
       About 500,000 tons. Owen and Kiernan's 2006 estimate of ~2.7 million tons was revised
       after they found that a zero had been added to each figure in the database.
@@ -23,6 +24,7 @@ tonnage:
     value: 2000000
     unit: tons
     period: "1964-1973"
+    years: [1964, 1973]
     claim: >-
       The conventional figure of about two million tons; earlier upward revisions were
       withdrawn. The Laos tally "has only ever been an estimate".
@@ -30,18 +32,101 @@ tonnage:
     url: https://apjjf.org/wp-content/uploads/2023/11/article-1111.pdf
     verified: false
 
+counts:
+  # Record counts other people report for the same file. `where` is a SQL condition on the
+  # processed columns (none = every record); a count whose columns are not in the store is
+  # reported as skipped. A difference is a prompt to look, not an error: these checks never
+  # fail. The numbers are as printed in the sources; the conditions are this project's
+  # reading of how each number was counted.
+  - name: rows
+    value: 4670416
+    tolerance: 0.0001
+    claim: The paper starts from 4,670,416 records of the THOR Vietnam file.
+    source: "Yamada & Yamada (2021), J. Development Economics 150:102611, data section"
+    url: https://www.gwern.net/doc/economics/2021-yamada.pdf
+    verified: true
+  # The paper's kinetic / non-kinetic split is the column MFUNC_DESC_CLASS, which only the
+  # public 47-column layout has: the next four are skipped on the 85-column release.
+  - name: non_kinetic
+    value: 1478304
+    where: "MFUNC_DESC_CLASS = 'NONKINETIC'"
+    tolerance: 0.01
+    claim: 1,478,304 records (31.7%) are non-kinetic missions and are dropped.
+    source: "Yamada & Yamada (2021), J. Development Economics 150:102611, data section"
+    url: https://www.gwern.net/doc/economics/2021-yamada.pdf
+    verified: true
+  - name: kinetic_without_coordinates
+    value: 186824
+    where: "MFUNC_DESC_CLASS = 'KINETIC' AND (TGTLATDD_DDD_WGS84 IS NULL OR TGTLONDDD_DDD_WGS84 IS NULL)"
+    tolerance: 0.05
+    claim: 186,824 kinetic missions have no target coordinates and are dropped.
+    source: "Yamada & Yamada (2021), J. Development Economics 150:102611, data section"
+    url: https://www.gwern.net/doc/economics/2021-yamada.pdf
+    verified: true
+  - name: laos_kinetic
+    value: 900065
+    where: "MFUNC_DESC_CLASS = 'KINETIC' AND TGTCOUNTRY = 'LAOS'"
+    tolerance: 0.05
+    claim: 900,065 kinetic missions have Laos as the target country.
+    source: "Yamada & Yamada (2021), J. Development Economics 150:102611, data section"
+    url: https://www.gwern.net/doc/economics/2021-yamada.pdf
+    verified: true
+  - name: laos_kinetic_without_coordinates
+    value: 31392
+    where: "MFUNC_DESC_CLASS = 'KINETIC' AND TGTCOUNTRY = 'LAOS' AND (TGTLATDD_DDD_WGS84 IS NULL OR TGTLONDDD_DDD_WGS84 IS NULL)"
+    tolerance: 0.05
+    claim: 31,392 of the Laos missions (3.5%) have no coordinates.
+    source: "Yamada & Yamada (2021), J. Development Economics 150:102611, data section"
+    url: https://www.gwern.net/doc/economics/2021-yamada.pdf
+    verified: true
+  # Records with target coordinates, by target country, as counted in a public notebook.
+  - name: with_coordinates_south_vietnam
+    value: 1620422
+    where: "TGTCOUNTRY = 'SOUTH VIETNAM' AND TGTLATDD_DDD_WGS84 IS NOT NULL AND TGTLONDDD_DDD_WGS84 IS NOT NULL"
+    claim: 1,620,422 records with coordinates and South Vietnam as target country.
+    source: "D. Farrell, blog post on plotting the THOR South-East Asia records"
+    url: https://dmnfarrell.github.io/plotting/thor-seasia
+    verified: true
+  - name: with_coordinates_laos
+    value: 1041519
+    where: "TGTCOUNTRY = 'LAOS' AND TGTLATDD_DDD_WGS84 IS NOT NULL AND TGTLONDDD_DDD_WGS84 IS NOT NULL"
+    claim: 1,041,519 records with coordinates and Laos as target country.
+    source: "D. Farrell, blog post on plotting the THOR South-East Asia records"
+    url: https://dmnfarrell.github.io/plotting/thor-seasia
+    verified: true
+  - name: with_coordinates_north_vietnam
+    value: 581897
+    where: "TGTCOUNTRY = 'NORTH VIETNAM' AND TGTLATDD_DDD_WGS84 IS NOT NULL AND TGTLONDDD_DDD_WGS84 IS NOT NULL"
+    claim: 581,897 records with coordinates and North Vietnam as target country.
+    source: "D. Farrell, blog post on plotting the THOR South-East Asia records"
+    url: https://dmnfarrell.github.io/plotting/thor-seasia
+    verified: true
+  - name: with_coordinates_cambodia
+    value: 144944
+    where: "TGTCOUNTRY = 'CAMBODIA' AND TGTLATDD_DDD_WGS84 IS NOT NULL AND TGTLONDDD_DDD_WGS84 IS NOT NULL"
+    claim: 144,944 records with coordinates and Cambodia as target country.
+    source: "D. Farrell, blog post on plotting the THOR South-East Asia records"
+    url: https://dmnfarrell.github.io/plotting/thor-seasia
+    verified: true
+
 reported_gaps:
   # Coverage problems reported for the THOR Vietnam file. The check tests whether the
   # gap detector of `thor ingest` and the source-system coverage analysis find them.
+  # Both are stated by the archive that holds the source files, so `ingest.gaps` in
+  # default.yaml uses the same page for the cause of each gap (`coverage_start`, `documented`).
   - start: "1965-06"
     end: "1965-09"
-    claim: "No (or almost no) records before about October 1965."
-    source: "Third-party analyses of the THOR Vietnam file (Medium; generalstaff.org THOR notes)"
-    url: https://medium.com/@hoangha.20021992/vietnam-bombing-history-with-data-part-1-4418438dba60
-    verified: false
+    claim: >-
+      "The records describe air missions that flew between October 1965 and December 1970."
+      (Combat Air Activities File, CACTA.) Earlier months are outside the record.
+    source: "NARA Reference Information Paper 90, part III (records of the Joint Chiefs of Staff: CACTA)"
+    url: https://www.archives.gov/publications/ref-info-papers/90/part-3.html
+    verified: true
   - start: "1967-11"
     end: "1967-11"
-    claim: "November 1967 is missing, reportedly because of water damage to the tape archive."
-    source: "generalstaff.org THOR notes (secondary); see also NBER conference paper on Laos (tape archives reportedly damaged, up to several months missing)"
-    url: https://generalstaff.org/THOR/THOR.htm
-    verified: false
+    claim: >-
+      "No known data exists for November 1967." The archive gives no reason; water damage to
+      the tapes is reported only by secondary accounts (generalstaff.org THOR notes).
+    source: "NARA Reference Information Paper 90, part III (records of the Joint Chiefs of Staff: CACTA)"
+    url: https://www.archives.gov/publications/ref-info-papers/90/part-3.html
+    verified: true

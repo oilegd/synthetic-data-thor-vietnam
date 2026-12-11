@@ -4,17 +4,35 @@ on:
   push:
     branches: [main, "feat/**"]
   pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays: catches a dependency or runner change with no commit
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # also on Windows: a failing line stops the step
+
+env:
+  MPLBACKEND: Agg
+  PYTHONIOENCODING: utf-8
+  PYTHONUTF8: "1"
+
 jobs:
   lint-and-test:
-    runs-on: ubuntu-latest
+    name: lint and fast tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
-    env:
-      MPLBACKEND: Agg
-      PYTHONIOENCODING: utf-8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -34,4 +52,36 @@ jobs:
           uv run ruff format --check .
 
       - name: Fast tests (fixture, no MOSTLY AI training)
-        run: uv run pytest -q
+        run: uv run python -m pytest -q
+
+  pipeline:
+    name: whole pipeline on the fixture, twice
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python 3.12 and the locked environment
+        run: |
+          uv python install 3.12
+          uv sync --frozen
+
+      - name: Every stage, with a real (tiny) generator training
+        run: uv run thor --config config/fixture.yaml all
+
+      - name: Every stage is recorded as up to date
+        run: uv run thor --config config/fixture.yaml status --check
+
+      - name: A second run rebuilds nothing
+        run: |
+          uv run thor --config config/fixture.yaml all 2>&1 | tee second-run.log
+          if grep -q "re-running" second-run.log; then
+            echo "::error::a stage was rebuilt on the second run"
+            exit 1
+          fi
+          uv run thor --config config/fixture.yaml status --check

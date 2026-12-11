@@ -32,3 +32,16 @@ def test_describe_outputs(ingested) -> None:
         assert (ingested.paths.figures_dir / f"{name}.png").stat().st_size > 10_000
     report = (ingested.paths.reports_dir / "descriptive.md").read_text(encoding="utf-8")
     assert "figures/monthly_activity.png" in report
+
+
+def test_tables_come_out_in_one_row_order(ingested) -> None:
+    """A group-by returns its groups in any order; every table is sorted before it is written."""
+    tables = describe.compute_tables(scan_thor(ingested), ingested)
+    for name, keys in {
+        "country_by_service": ["TGTCOUNTRY", "MILSERVICE"],
+        "period_by_year": ["year", "PERIODOFDAY"],
+        "records_by_month": ["year", "month"],
+    }.items():
+        got = tables[name].select(keys)
+        assert got.equals(got.sort(keys, nulls_last=True)), name
+        assert got.is_unique().all(), name

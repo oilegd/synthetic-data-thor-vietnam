@@ -49,6 +49,11 @@ FLAG_DOCS = {
     "filled_columns": "comma-separated columns whose values came from the generator",
     "source_record_id": "for imputed copies: RECORD_ID of the original record that was copied",
     "has_imputed_version": "true for original records that have an imputed synthetic copy",
+    "impute_draws": "imputed copies: how many generations of the record the two columns below compare",
+    "impute_agreement": "imputed copies: share of the other generations with the same imputed "
+    "categorical values as the stored one (1 = the generator always gave this value)",
+    "impute_spread_km": "imputed copies with a generated coordinate: median distance (km) from the "
+    "stored coordinate to those of the other generations",
 }
 COLUMN_DOCS = {
     "MSNDATE": "mission date",
@@ -346,13 +351,19 @@ def _imputation_lines(cfg: Settings) -> list[str]:
     if not path.exists():
         return []
     out = []
-    for r in pl.read_csv(path).filter(pl.col("method") == "mostly_ai").to_dicts():
+    table = pl.read_csv(path).filter(pl.col("method") == "mostly_ai")
+    if "design" not in table.columns:
+        table = table.with_columns(pl.lit("random").alias("design"))
+    # rows masked to resemble the records the fill imputes, where the benchmark has them
+    table = table.sort("design", descending=True).unique("task", keep="first", maintain_order=True)
+    for r in table.sort("task").to_dicts():
+        how = " (masked rows resemble the imputed records)" if r["design"] == "structured" else ""
         if r.get("median_km") is not None:
             out.append(
-                f"- `{r['task']}`: median error {r['median_km']:.0f} km (p90 {r['p90_km']:.0f} km)"
+                f"- `{r['task']}`: median error {r['median_km']:.0f} km (p90 {r['p90_km']:.0f} km){how}"
             )
         elif r.get("accuracy") is not None:
-            out.append(f"- `{r['task']}`: accuracy {r['accuracy']:.2f}, TVD {r['tvd']:.3f}")
+            out.append(f"- `{r['task']}`: accuracy {r['accuracy']:.2f}, TVD {r['tvd']:.3f}{how}")
     return out
 
 
@@ -427,9 +438,19 @@ def datasheet(
             f"  - `{t['target']}`: {t['matching_records']:,} matching records, {t['imputed_copies']:,} imputed copies."
         )
     if "temporal_gap" in fill:
+        tg = fill["temporal_gap"]
         lines.append(
-            f"  - temporal gaps: {fill['temporal_gap'].get('generated', 0):,} synthetic records."
+            f"  - temporal gaps: {tg.get('generated', 0):,} synthetic records. Each gap carries its "
+            "reason in `reports/tables/temporal_gaps.csv` (`cause`): a loss the archive documents, or "
+            "a month that is only statistically short."
         )
+        outside = [r for r in tg.get("not_filled", []) if r["level"] == "month"]
+        if outside:
+            lines.append(
+                f"  - not filled: {', '.join(f'{r["year"]}-{r["month"]:02d}' for r in outside)}. These "
+                f"months lie before the record starts ({tg.get('coverage_start')}), so generating "
+                "records for them would extend the record, not repair it."
+            )
     imp = _imputation_lines(cfg)
     if imp:
         lines += [
@@ -600,7 +621,7 @@ def run(cfg: Settings, force: bool = False) -> dict[str, Any] | None:
     )
     validate_croissant(beside)
     shutil.copyfile(beside, docs / "croissant.json")
-    mark_stage(cfg, STAGE, ["card", "fill"])
+    mark_stage(cfg, STAGE, outputs(cfg))
     logger.info(
         f"card: datasheet, dataset card and Croissant ({len(schema)} fields, validated) for "
         f"{f['rows']:,} rows in {store_dir(cfg).name}/"

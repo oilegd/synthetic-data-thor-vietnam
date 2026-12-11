@@ -1,4 +1,6 @@
-"""Typer CLI: ``thor ingest | quality | describe | ml | tda | panel | map | synth | synth-missions | fill | evaluate | site | card | all``."""
+"""Typer CLI: one command per stage (``thor ingest | quality | describe | ml | tda | panel |
+map | synth | synth-missions | fill | evaluate | site | card | release``), plus ``thor all``
+and ``thor status``. The stage list itself lives in :mod:`thor_synth.stages`."""
 
 from __future__ import annotations
 
@@ -165,8 +167,9 @@ def evaluate(
         typer.Option(
             "--only",
             "-o",
-            help="Run only these parts (repeatable): imputation | conformal | spatial_cv | "
-            "sdmetrics | conformance | integrity. Default: every part enabled in the config.",
+            help="Run only these parts (repeatable): imputation | gap_backtest | conformal | "
+            "spatial_cv | sdmetrics | baselines | sampling | conformance | integrity. Default: "
+            "every part enabled in the config.",
         ),
     ] = None,
 ) -> None:
@@ -258,41 +261,80 @@ def release(
 
 
 @app.command("all")
-def all_(force: Force = False) -> None:
-    """Run every stage in order (each one skips if its outputs are up to date)."""
-    from thor_synth import (
-        card,
-        describe,
-        evaluate,
-        fill,
-        ingest,
-        maps,
-        missions,
-        ml,
-        panel,
-        quality,
-        synth,
-        tda,
-        webmap,
-    )
+def all_(
+    force: Force = False,
+    start: Annotated[
+        str | None, typer.Option("--from", help="First stage to run (default: ingest).")
+    ] = None,
+    until: Annotated[
+        str | None, typer.Option("--until", help="Last stage to run (default: card).")
+    ] = None,
+    only: Annotated[
+        list[str] | None,
+        typer.Option("--only", "-o", help="Run just these stages, in pipeline order (repeatable)."),
+    ] = None,
+) -> None:
+    """Run the stages in order; each one is skipped while its outputs are up to date.
 
-    for name, mod in [
-        ("ingest", ingest),
-        ("quality", quality),
-        ("describe", describe),
-        ("ml", ml),
-        ("tda", tda),
-        ("panel", panel),
-        ("map", maps),
-        ("synth", synth),
-        ("synth-missions", missions),
-        ("fill", fill),
-        ("evaluate", evaluate),
-        ("site", webmap),
-        ("card", card),
-    ]:
-        logger.info(f"===== {name} =====")
-        mod.run(_cfg(), force)
+    A stage is rebuilt when its config, a YAML table it reads or an upstream stage changed
+    (`thor status` shows which). `--force` rebuilds every selected stage. `thor release` is
+    never part of this command.
+    """
+    from thor_synth import stages
+
+    cfg = _cfg()
+    try:
+        chain = stages.select(start, until, only)
+    except (KeyError, ValueError) as e:
+        raise typer.BadParameter(str(e.args[0])) from e
+    for st in chain:
+        logger.info(f"===== {st.command} =====")
+        mod = st.load()
+        result = mod.run(cfg, force)
+        if st.name == "quality" and mod.exit_code(cfg, result):
+            logger.error(
+                f"data-quality checks reached the '{cfg.quality.fail_on}' level; stopping "
+                "before the stages that build on these data"
+            )
+            raise typer.Exit(1)
+
+
+@app.command()
+def status(
+    check: Annotated[
+        bool,
+        typer.Option(
+            "--check", help="Exit with code 1 unless every stage of `thor all` is up to date."
+        ),
+    ] = False,
+) -> None:
+    """Which stages are up to date, and why the others would be rebuilt (reads markers only)."""
+    from rich.console import Console
+    from rich.table import Table
+
+    from thor_synth import stages
+    from thor_synth.io import read_marker, stage_state
+
+    cfg = _cfg()
+    table = Table(box=None, pad_edge=False)
+    for column in ("stage", "state", "last finished"):
+        table.add_column(column)
+    stale: set[str] = set()
+    for st in stages.STAGES:
+        reason = stage_state(cfg, st.name)
+        if reason is None:
+            waiting = [stages.get(up).command for up in st.upstream if up in stale]
+            if waiting:
+                reason = f"`{waiting[0]}` upstream is not up to date"
+        if reason is not None:
+            stale.add(st.name)
+        state = "up to date" if reason is None else f"stale: {reason}"
+        if reason == "never run":
+            state = "never run"
+        table.add_row(st.command, state, read_marker(cfg, st.name).get("finished", ""))
+    Console().print(table)
+    if check and any(st.in_all and st.name in stale for st in stages.STAGES):
+        raise typer.Exit(1)
 
 
 @app.command("make-sample")

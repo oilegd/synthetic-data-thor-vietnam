@@ -45,6 +45,8 @@ def test_structure_measures_coherence_spread_and_sizes() -> None:
     assert s["records_per_mission_mean"] == 4 and s["share_single_record"] == 0
     assert s["coherence"]["WEAPONTYPE"] == 1.0
     assert s["median_spread_km"] < 2
+    # records scatter ~0.3 km around the mission's point: all within 5 km, not all within 100 m
+    assert s["within_km"] == {"1": pytest.approx(1.0, abs=0.1), "5": 1.0, "25": 1.0}
     assert sum(s["size_hist"]) == pytest.approx(1.0) and s["size_hist"][4] == pytest.approx(1.0)
     # a mission without records and one above the cap are counted
     extra = pl.DataFrame({KEY: ["empty"]})
@@ -70,6 +72,97 @@ def test_shuffled_keeps_sizes_and_breaks_coherence() -> None:
     s = M.structure(parent, shuf, ["WEAPONTYPE"], 10)
     assert s["coherence"]["WEAPONTYPE"] < 0.2 < real["coherence"]["WEAPONTYPE"]
     assert s["median_spread_km"] > 100 * real["median_spread_km"]
+    assert s["within_km"]["25"] < 0.1 < real["within_km"]["25"]
+
+
+def test_records_are_placed_relative_to_the_mission_target() -> None:
+    parent = pl.DataFrame(
+        {KEY: ["a", "b", "c"], M.TARGET: ["16.00000,106.00000", "10.50000,105.25000", None]}
+    )
+    child = pl.DataFrame(
+        {
+            KEY: ["a", "a", "a", "a", "b", "c"],
+            LATLON: [
+                "16.00000,106.00000",  # at the target
+                "16.09000,106.00000",  # about 10 km north
+                "16.00000,106.10000",  # about 10.7 km east at 16 N
+                None,  # no coordinate
+                "10.50000,105.25000",
+                "12.00000,107.00000",  # the mission has no target
+            ],
+        }
+    )
+    rel = M.relative_to_target(parent, child)
+    assert rel[M.AT_TARGET].to_list() == ["yes", "no", "no", None, "yes", None]
+    north, east = rel[M.OFFSETS[0]].to_list(), rel[M.OFFSETS[1]].to_list()
+    assert north[1] == pytest.approx(10.0, abs=0.05) and east[1] == pytest.approx(0.0, abs=1e-6)
+    assert north[2] == pytest.approx(0.0, abs=1e-6) and east[2] == pytest.approx(10.69, abs=0.05)
+    assert [north[i] for i in (0, 3, 4, 5)] == [None] * 4  # offsets only where the record is off
+    # the way back gives the same coordinates (a mission without a target gives none)
+    back = M.coordinates_from_target(parent, rel.drop(LATLON))
+    assert back.columns == [KEY, M.AT_TARGET, *M.OFFSETS, LATLON]
+    got = back[LATLON].to_list()
+    assert got[0] == "16.00000,106.00000" and got[4] == "10.50000,105.25000"  # the target itself
+    for i in (1, 2):
+        lat, lon = (float(v) for v in got[i].split(","))
+        want_lat, want_lon = (float(v) for v in child[LATLON][i].split(","))
+        assert lat == pytest.approx(want_lat, abs=2e-5) and lon == pytest.approx(want_lon, abs=2e-5)
+    assert got[3] is None and got[5] is None
+    # a record said to be off the target without offsets has no coordinate
+    lost = rel.drop(LATLON).with_columns(pl.lit(None, pl.Float64).alias(M.OFFSETS[0]))
+    assert M.coordinates_from_target(parent, lost)[LATLON].to_list()[1] is None
+
+
+def test_model_frames_put_the_target_in_the_mission(ingested: Settings) -> None:
+    df, _ = M.load(ingested)
+    parent_cols, child_cols, table = M.assign_columns(df, ingested)
+    parent, child = M.model_frames(df, parent_cols, child_cols, ingested)
+    assert M.TARGET in parent.columns and {LATLON, M.AT_TARGET, *M.OFFSETS} <= set(child.columns)
+    assert table.filter(pl.col("column") == M.TARGET)["table"].item().startswith("missions")
+    # the target is one of the mission's own coordinates, and the one most records have
+    j = child.join(parent.select(KEY, M.TARGET), on=KEY)
+    counts = j.filter(pl.col(LATLON).is_not_null()).group_by(KEY, LATLON).len()
+    top = counts.group_by(KEY).agg(pl.col("len").max().alias("top"))
+    at = j.filter(pl.col(LATLON) == pl.col(M.TARGET)).group_by(KEY).len().rename({"len": "at"})
+    both = top.join(at, on=KEY, how="left")
+    assert both["at"].null_count() == 0 and (both["at"] == both["top"]).all()
+    located = child.filter(pl.col(LATLON).is_not_null())
+    assert located[M.AT_TARGET].null_count() == 0
+    assert (
+        child.filter(pl.col(LATLON).is_null())[M.AT_TARGET].null_count()
+        == child.filter(pl.col(LATLON).is_null()).height
+    )
+    # what the generator sees, and the way back
+    seen_p, seen_c = M.modelled(parent, ingested), M.modelled(child, ingested)
+    derived = M.derived_columns(ingested)
+    assert derived == {"WEAPONTYPECLASS": "WEAPONTYPE", "WEAPONTYPEWEIGHT": "WEAPONTYPE"}
+    assert LATLON not in seen_c.columns and not set(derived) & set(seen_p.columns + seen_c.columns)
+    back_p, back_c = M.restore(seen_p, seen_c, ingested)
+    assert set(back_p.columns) == set(parent.columns) and set(back_c.columns) == set(child.columns)
+    same = back_c.select(child.columns)
+    a, b = M.qa_frames(same.select(KEY, LATLON)), M.qa_frames(child.select(KEY, LATLON))
+    assert np.allclose(a["LAT"], b["LAT"], atol=2e-5, equal_nan=True)
+    assert np.allclose(a["LON"], b["LON"], atol=2e-5, equal_nan=True)
+    # looked-up columns agree with the lookup table for every weapon type
+    holder = back_c if "WEAPONTYPE" in back_c.columns else back_p  # wherever the type went
+    table_of = {
+        r["WEAPONTYPE"]: r["WEAPONTYPECLASS"]
+        for r in M.with_derived(
+            pl.DataFrame({"WEAPONTYPE": holder["WEAPONTYPE"].unique()}), ingested
+        ).to_dicts()
+    }
+    assert [table_of[w] for w in holder["WEAPONTYPE"]] == holder["WEAPONTYPECLASS"].to_list()
+
+
+def test_the_record_layout_can_be_switched_back(ingested: Settings) -> None:
+    old = ingested.model_copy(deep=True)
+    old.missions.target_in_mission = False
+    df, _ = M.load(old)
+    parent_cols, child_cols, table = M.assign_columns(df, old)
+    parent, child = M.model_frames(df, parent_cols, child_cols, old)
+    assert M.TARGET not in parent.columns and M.AT_TARGET not in child.columns
+    assert LATLON in M.modelled(child, old).columns
+    assert table.filter(pl.col("column") == LATLON)["table"].item().startswith("records")
 
 
 def test_haversine_known_distance() -> None:
@@ -110,7 +203,7 @@ def test_assign_columns_uses_within_mission_constancy(cfg: Settings) -> None:
     assert set(key_attrs) <= set(parent)  # few categories: a mission attribute
     row = table.filter(pl.col("column") == const).row(0, named=True)
     assert row["constant_share"] == 1.0 and row["table"] == "missions"
-    assert table.filter(pl.col("column") == LATLON)["table"].item().startswith("records")
+    assert table.filter(pl.col("column") == M.AT_TARGET)["table"].item().startswith("records")
 
 
 def test_assign_columns_without_multi_record_missions_keeps_columns_per_record(
@@ -198,7 +291,13 @@ def test_stage_outputs_and_report(missions_run: tuple[Settings, dict]) -> None:
     assert set(s["parent_columns"]).isdisjoint(s["child_columns"])
     assert set(s["parent_columns"]) | set(s["child_columns"]) >= set(cfg.missions.columns)
     assert {"year", "month", "day"} <= set(train_p.columns)
-    assert LATLON in syn_c.columns
+    assert LATLON in syn_c.columns and M.TARGET in syn_p.columns
+    assert syn_p.columns == train_p.columns
+    assert syn_c.columns == pl.read_parquet(d / "train_child.parquet").columns
+    assert set(s["structure"]["real"]["within_km"]) == {"1", "5", "25"}
+    assert "Target coordinates." in (cfg.paths.reports_dir / "missions.md").read_text(
+        encoding="utf-8"
+    )
     assert s["qa"] == {"skipped": "missions.qa is false"}
     assert 0 <= s["size_tvd"] <= 1
     report = (cfg.paths.reports_dir / "missions.md").read_text(encoding="utf-8")
@@ -257,5 +356,16 @@ def test_mostly_ai_two_table_tiny_run(tmp_path) -> None:
     syn_c = pl.read_parquet(d / "synthetic_records.parquet")
     assert syn_p.height == pl.read_parquet(d / "train_parent.parquet").height
     assert syn_c.height > 0 and set(syn_c[KEY]) <= set(syn_p[KEY])
+    # a lat/long column in the mission table trains and generates; records are placed from it
+    assert syn_p[M.TARGET].null_count() < syn_p.height
+    assert syn_p[M.TARGET].drop_nulls().str.contains(",").all()
+    assert set(syn_c[M.AT_TARGET].drop_nulls().unique()) <= {"yes", "no"}
+    at = syn_c.join(syn_p.select(KEY, M.TARGET), on=KEY).filter(pl.col(M.AT_TARGET) == "yes")
+    assert (at[LATLON] == at[M.TARGET]).all()
+    # weapon class and weight were looked up, not generated
+    holder = syn_c if "WEAPONTYPE" in syn_c.columns else syn_p  # wherever the type went
+    lookup = M.with_derived(holder.select("WEAPONTYPE").unique(), cfg)
+    j = holder.join(lookup, on="WEAPONTYPE", how="left", nulls_equal=True, suffix="_want")
+    assert j["WEAPONTYPECLASS"].eq_missing(j["WEAPONTYPECLASS_want"]).all()
     assert (d / "generator.zip").stat().st_size > 10_000
     assert s["timings"]["training_s"] > 0

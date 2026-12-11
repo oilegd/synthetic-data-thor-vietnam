@@ -1,0 +1,40 @@
+# Publishes the web map (reports/site: one HTML page, one PMTiles file, the two scripts it
+# loads) on GitHub Pages. Nothing is built here: `thor site` writes the folder from the full
+# data on the owner's machine and it is committed.
+#
+# Inert until the owner switches it on:
+#   1. Settings -> Pages -> Source: "GitHub Actions"
+#   2. Settings -> Secrets and variables -> Actions -> Variables: PAGES_ENABLED = true
+# A manual run (Actions -> Pages -> Run workflow) works after step 1 alone.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["reports/site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: reports/site
+      - id: deployment
+        uses: actions/deploy-pages@v4

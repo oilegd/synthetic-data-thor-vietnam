@@ -14,6 +14,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from conftest import fake_boundaries
 
 from thor_synth import quality as Q
 from thor_synth.config import Settings
@@ -405,35 +406,11 @@ def test_placeholder_times_are_excluded_from_the_period_test(
 
 
 # =========================================================================== countries
-def _fake_boundaries(path: Path) -> Path:
-    """Rectangles standing in for the real countries (the test needs no download)."""
-
-    def box(x0: float, y0: float, x1: float, y1: float) -> dict:
-        ring = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
-        return {"type": "Polygon", "coordinates": [ring]}
-
-    shapes = {
-        "Vietnam": box(105, 8, 110, 23),
-        "Laos": box(100, 14, 105, 23),
-        "Cambodia": box(102, 9, 105, 14),
-        "Thailand": box(96, 6, 100, 20),
-        "China": box(97, 23, 112, 25),
-    }
-    fc = {
-        "type": "FeatureCollection",
-        "features": [
-            {"type": "Feature", "properties": {"NAME": k}, "geometry": g} for k, g in shapes.items()
-        ],
-    }
-    path.write_text(json.dumps(fc))
-    return path
-
-
 def test_country_vs_coordinates(ingested: Settings, tmp_path: Path) -> None:
     cfg = edited(ingested, external_dir=tmp_path)
     cfg.quality.boundaries.enabled = True
     cfg.quality.boundaries.url = ""
-    cfg.quality.boundaries.file = _fake_boundaries(tmp_path / "fake.geojson").name
+    cfg.quality.boundaries.file = fake_boundaries(tmp_path / "fake.geojson").name
     rows = [
         ("LAOS", 18.0, 102.0),  # consistent
         ("LAOS", 18.0, 107.5),  # in Vietnam -> other country
@@ -690,6 +667,151 @@ tonnage:
     cfg.quality.data_fraction = 0.5  # the store holds half the export: published total halves
     got = run(Q.check_accuracy, cfg, base)
     assert "ratio 1.00" in got["accuracy.tonnage.LAOS"].observed
+
+
+def test_tonnage_is_compared_within_the_published_years(
+    ingested: Settings, base: pl.DataFrame, tmp_path: Path
+) -> None:
+    from thor_synth.describe import tonnage_expr
+
+    laos = base.filter(pl.col("TGTCOUNTRY") == "LAOS")
+    part = laos.filter(pl.col("year").is_between(1966, 1967)).select(tonnage_expr(ingested).sum())
+    assert 0 < part.item() < laos.select(tonnage_expr(ingested).sum()).item()
+    refs = _refs(
+        tmp_path,
+        f"""
+tonnage:
+  - {{country: LAOS, value: {part.item()}, years: [1966, 1967], source: test}}
+""",
+    )
+    got = run(Q.check_accuracy, edited(ingested, references_file=refs), base)
+    assert "ratio 1.00" in got["accuracy.tonnage.LAOS"].observed  # not the whole war
+
+
+def test_published_counts(ingested: Settings, base: pl.DataFrame, tmp_path: Path) -> None:
+    laos = base.filter(pl.col("TGTCOUNTRY") == "LAOS").height
+    refs = _refs(
+        tmp_path,
+        f"""
+counts:
+  - {{name: rows, value: {base.height}, tolerance: 0.0001, source: test}}
+  - {{name: four_more, value: {base.height - 4}, tolerance: 0.01, source: test}}
+  - {{name: laos, value: {laos * 2}, where: "TGTCOUNTRY = 'LAOS'", source: test}}
+  - {{name: other_layout, value: 10, where: "NO_SUCH_COLUMN = 'X' AND year > 1970", source: test}}
+""",
+    )
+    cfg = edited(ingested, references_file=refs)
+    ctx = ctx_of(cfg, base)
+    got = {c.id: c for c in Q.check_accuracy(ctx)}
+    assert got["accuracy.count.rows"].status == "pass"
+    assert got["accuracy.count.four_more"].status == "pass"
+    assert f"{base.height:,} vs {base.height - 4:,}" in got["accuracy.count.four_more"].observed
+    assert (
+        got["accuracy.count.laos"].status == "info"
+    )  # half the published count: reported, no alarm
+    assert "-50.00%)" in got["accuracy.count.laos"].observed
+    assert "(+4; " in got["accuracy.count.four_more"].observed
+    assert got["accuracy.count.other_layout"].status == "skipped"
+    assert "NO_SUCH_COLUMN" in got["accuracy.count.other_layout"].details
+    assert ctx.tables["dq_counts_vs_references"]["name"].to_list() == ["rows", "four_more", "laos"]
+    cfg.quality.data_fraction = 0.5  # the store holds half the export: the published count halves
+    got = run(Q.check_accuracy, cfg, base)
+    assert got["accuracy.count.laos"].status == "pass"
+
+
+def test_shipped_references_load() -> None:
+    refs = Q.load_references(Path("config/references.yaml"))
+    names = [c.name for c in refs.counts]
+    assert len(names) == len(set(names)) and "rows" in names
+    for c in refs.counts:
+        if c.where:
+            assert pl.sql_expr(c.where).meta.root_names()  # every condition parses
+    assert all(t.years and t.years[0] <= t.years[1] for t in refs.tonnage)
+
+
+# =========================================================================== load weights
+def _weights(cfg: Settings, base: pl.DataFrame) -> tuple[Settings, pl.DataFrame]:
+    """A store whose load weights are what they should be: count x unit weight."""
+    c = cfg.model_copy(deep=True)
+    c.quality.weights.min_rows = 50
+    n, w = pl.col("NUMWEAPONSDELIVERED"), pl.col("WEAPONTYPEWEIGHT")
+    ok = base.with_columns(
+        pl.when((n > 0) & (w > 0))
+        .then(n * w)
+        .otherwise(None)
+        .cast(pl.Int64)
+        .alias("WEAPONSLOADEDWEIGHT")
+    )
+    return c, ok
+
+
+WEIGHT_CHECKS = (
+    "consistency.load_weight_trailing_zero",
+    "consistency.load_weight_vs_count",
+    "consistency.bomber_load.recorded",
+    "consistency.bomber_load.count_x_unit",
+)
+
+
+def test_consistent_load_weights_pass(ingested: Settings, base: pl.DataFrame) -> None:
+    cfg, ok = _weights(ingested, base)
+    got = run(Q.check_weights, cfg, ok)
+    assert set(got) == set(WEIGHT_CHECKS)
+    for cid in WEIGHT_CHECKS:
+        assert got[cid].status == "pass", got[cid]
+    assert "median ratio 1.00" in got["consistency.load_weight_vs_count"].observed
+
+
+def test_a_source_system_recorded_ten_times_too_heavy(
+    ingested: Settings, base: pl.DataFrame
+) -> None:
+    cfg, ok = _weights(ingested, base)
+    seadab = pl.col("SOURCERECORD") == "SEADAB"
+    bad = ok.with_columns(
+        pl.when(seadab)
+        .then(pl.col("WEAPONSLOADEDWEIGHT") * 10)
+        .otherwise(pl.col("WEAPONSLOADEDWEIGHT"))
+        .alias("WEAPONSLOADEDWEIGHT")
+    )
+    hit = bad.filter(seadab & (pl.col("WEAPONSLOADEDWEIGHT") > 0)).height
+    ctx = ctx_of(cfg, bad)
+    got = {c.id: c for c in Q.check_weights(ctx)}
+    zero, ratio = (
+        got["consistency.load_weight_trailing_zero"],
+        got["consistency.load_weight_vs_count"],
+    )
+    assert (zero.status, zero.affected) == ("warn", hit)
+    assert "SEADAB: 100.00%" in zero.observed
+    assert (ratio.status, ratio.affected) == ("warn", hit)
+    assert "SEADAB: median ratio 10.00" in ratio.observed
+    assert "CACTA6669: median ratio 1.00" in ratio.observed  # the other systems are not blamed
+    t = ctx.tables["dq_weight_reconciliation"]
+    assert t.filter(pl.col("source") == "SEADAB")["ratio_median"].item() == pytest.approx(10.0)
+
+
+def test_a_bomber_cannot_carry_that(ingested: Settings, base: pl.DataFrame) -> None:
+    cfg, ok = _weights(ingested, base)
+    b52 = (pl.col("AIRCRAFT_ROOT") == "B52") & (pl.col("WEAPONSLOADEDWEIGHT") > 0)
+    assert ok.filter(b52).height >= 5
+    bad = where(ok, b52, 5, WEAPONSLOADEDWEIGHT=1_500_000, NUMOFACFT=3)  # 250 tons per aircraft
+    got = run(Q.check_weights, cfg, bad)
+    c = got["consistency.bomber_load.recorded"]
+    assert (c.status, c.affected) == ("warn", 5)
+    assert "AIRCRAFT_ROOT=B52" in c.examples
+    assert got["consistency.bomber_load.count_x_unit"].status == "pass"  # the counts are untouched
+
+
+def test_weight_checks_skip_without_the_columns(ingested: Settings, base: pl.DataFrame) -> None:
+    cfg, ok = _weights(ingested, base)
+    got = run(Q.check_weights, cfg, ok.drop("WEAPONSLOADEDWEIGHT"))
+    assert [c.status for c in got.values()] == ["skipped"]
+    few = cfg.model_copy(deep=True)
+    few.quality.weights.min_rows = 10**6
+    got = run(Q.check_weights, few, ok)
+    assert got["consistency.load_weight_vs_count"].status == "skipped"
+    off = cfg.model_copy(deep=True)
+    off.quality.weights.enabled = False
+    assert Q.check_weights(ctx_of(off, ok)) == []
 
 
 def test_reported_gaps_are_corroborated(

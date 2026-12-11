@@ -7,7 +7,7 @@ FORCE  ?=
 THOR    = $(UV) run thor $(if $(CONFIG),--config $(CONFIG),)
 F       = $(if $(FORCE),--force,)
 
-.PHONY: help setup ingest quality describe ml tda panel map synth missions fill evaluate site card release all sample fixture \
+.PHONY: help setup ingest quality describe ml tda panel map synth missions fill evaluate site card release all status sample fixture \
         test test-slow lint format notebooks measure clean-fixture
 
 help: ## List targets
@@ -58,14 +58,17 @@ card: ## Datasheet, dataset card and Croissant metadata -> docs/
 release: ## Filled store as a Hugging Face dataset (PUSH=1: upload, private unless the repo exists)
 	$(THOR) release $(F) $(if $(PUSH),--push)
 
-all: ## Every stage in order (each skips if up to date)
-	$(THOR) all $(F)
+all: ## Every stage in order, each skipped while up to date (FROM=fill UNTIL=card: part of the chain)
+	$(THOR) all $(F) $(if $(FROM),--from $(FROM),) $(if $(UNTIL),--until $(UNTIL),)
+
+status: ## Which stages are up to date, and why the others would be rebuilt
+	$(THOR) status
 
 sample: ## 1% line sample of the raw CSV, then the whole pipeline on it
 	$(UV) run thor make-sample
 	$(UV) run thor --config config/sample.yaml all $(F)
 
-fixture: ## Whole pipeline on the 2,000-row fake fixture (minutes)
+fixture: ## Whole pipeline on the 2,000-row fake fixture (about 10 minutes)
 	$(UV) run thor --config config/fixture.yaml all $(F)
 
 test: ## Fast tests (no MOSTLY AI training)

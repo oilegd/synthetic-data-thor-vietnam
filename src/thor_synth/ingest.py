@@ -23,6 +23,7 @@ import json
 import re
 import shutil
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -514,19 +515,47 @@ def _complete_months(df: pl.DataFrame, group_cols: list[str]) -> pl.DataFrame:
     )
 
 
-def _flag(df: pl.DataFrame, group_cols: list[str], cfg: Settings) -> pl.DataFrame:
+def _rolling_median(col: str, group_cols: list[str], cfg: Settings) -> pl.Expr:
     g = cfg.ingest.gaps
-    df = df.sort([*group_cols, "year", "month"])
     roll = (
-        pl.col("observed")
+        pl.col(col)
         .cast(pl.Float64)
         .rolling_median(
             window_size=g.window_months, center=True, min_samples=max(3, g.window_months // 2)
         )
     )
-    if group_cols:
-        roll = roll.over(group_cols)
-    df = df.with_columns(roll.alias("expected"))
+    return roll.over(group_cols) if group_cols else roll
+
+
+def _flag(df: pl.DataFrame, group_cols: list[str], cfg: Settings) -> pl.DataFrame:
+    g = cfg.ingest.gaps
+    df = df.sort([*group_cols, "year", "month"])
+    first = pl.date(pl.col("year"), pl.col("month"), 1)
+    last = first.dt.month_end()
+    before = (
+        last < pl.lit(g.coverage_start) if g.coverage_start is not None else pl.lit(False)
+    )  # the whole month predates the source database
+    min_exp = g.min_expected if group_cols else 1
+
+    def short(expected: str) -> pl.Expr:
+        ratio = pl.col("observed") / pl.col(expected)
+        return (pl.col(expected) >= min_exp) & ((pl.col("observed") == 0) | (ratio < g.low_ratio))
+
+    # Two passes. The months the first pass flags, and those before the record starts, would
+    # pull the median of their neighbours down, so the expected volume is computed again
+    # without them (the first value is kept where too few months are left in the window).
+    df = df.with_columns(_rolling_median("observed", group_cols, cfg).alias("__first"))
+    df = df.with_columns(
+        pl.when(short("__first").fill_null(False) | before)
+        .then(None)
+        .otherwise(pl.col("observed"))
+        .alias("__recorded")
+    )
+    df = df.with_columns(
+        pl.coalesce(_rolling_median("__recorded", group_cols, cfg), pl.col("__first")).alias(
+            "expected"
+        )
+    ).drop("__first", "__recorded")
     df = df.with_columns(
         (pl.col("observed") / pl.col("expected")).alias("ratio"),
         (pl.col("expected") - pl.col("observed"))
@@ -535,10 +564,7 @@ def _flag(df: pl.DataFrame, group_cols: list[str], cfg: Settings) -> pl.DataFram
         .cast(pl.Int64)
         .alias("deficit"),
     )
-    min_exp = g.min_expected if group_cols else 1
-    flagged = (pl.col("expected") >= min_exp) & (
-        (pl.col("observed") == 0) | (pl.col("ratio") < g.low_ratio)
-    )
+    flagged = short("expected")
     reason = (
         pl.when(pl.col("observed") == 0)
         .then(pl.lit("zero records"))
@@ -561,18 +587,44 @@ def _flag(df: pl.DataFrame, group_cols: list[str], cfg: Settings) -> pl.DataFram
             .alias("reason"),
             (pl.col("flagged") & ~hit).alias("flagged"),
         )
-    return df
+    documented = pl.lit(False)
+    for doc in g.documented:
+        documented = documented | ((last >= pl.lit(doc.start)) & (first <= pl.lit(doc.end)))
+    cause = (
+        pl.when(before)
+        .then(pl.lit("out_of_coverage"))
+        .when(documented)
+        .then(pl.lit("documented_loss"))
+        .otherwise(pl.lit("statistical"))
+    )
+    return df.with_columns(pl.when(pl.col("flagged")).then(cause).alias("cause"))
 
 
-def detect_gaps(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Monthly coverage table and the flagged temporal gaps (month and month x group)."""
+def detect_gaps(
+    cfg: Settings, blank: Sequence[tuple[int, int]] = ()
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Monthly coverage table and the flagged temporal gaps (month and month x group).
+
+    ``blank``: (year, month) pairs counted as if they held no record. This is what the
+    detector would report had those months been lost (the gap backtest of `thor evaluate`).
+    """
     lf = scan_thor(cfg)
+    ym = pl.col("year").cast(pl.Int32) * 100 + pl.col("month").cast(pl.Int32)
+    lost = ym.is_in([y * 100 + m for y, m in blank])
+
+    def emptied(df: pl.DataFrame) -> pl.DataFrame:
+        if not blank:
+            return df
+        return df.with_columns(
+            pl.when(lost).then(0).otherwise(pl.col("observed")).alias("observed")
+        )
+
     monthly = (
         lf.group_by("year", "month")
         .agg(pl.len().cast(pl.Int64).alias("observed"))
         .collect(engine="streaming")
     )
-    monthly = _flag(_complete_months(monthly, []), [], cfg).with_columns(
+    monthly = _flag(emptied(_complete_months(monthly, [])), [], cfg).with_columns(
         pl.lit("month").alias("level"),
         pl.lit(None, pl.String).alias("group_col"),
         pl.lit(None, pl.String).alias("group_value"),
@@ -588,7 +640,7 @@ def detect_gaps(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
             .agg(pl.len().cast(pl.Int64).alias("observed"))
             .collect(engine="streaming")
         )
-        g = _flag(_complete_months(g, [gcol]), [gcol], cfg)
+        g = _flag(emptied(_complete_months(g, [gcol])), [gcol], cfg)
         frames.append(
             g.rename({gcol: "group_value"}).with_columns(
                 pl.lit("month_country" if gcol == "TGTCOUNTRY" else f"month_{gcol.lower()}").alias(
@@ -609,15 +661,17 @@ def detect_gaps(cfg: Settings) -> tuple[pl.DataFrame, pl.DataFrame]:
         "deficit",
         "flagged",
         "reason",
+        "cause",
     ]
     coverage = pl.concat([f.select(cols) for f in frames], how="vertical_relaxed").sort(
         "level", "group_value", "year", "month", nulls_last=False
     )
     gaps = coverage.filter(pl.col("flagged"))
     n_month = gaps.filter(pl.col("level") == "month").height
-    logger.info(
-        f"temporal gaps: {n_month} flagged months, {gaps.height - n_month} flagged month x group cells"
-    )
+    if not blank:
+        logger.info(
+            f"temporal gaps: {n_month} flagged months, {gaps.height - n_month} flagged month x group cells"
+        )
     return coverage, gaps
 
 
@@ -689,7 +743,7 @@ def weapon_class_audit(cfg: Settings) -> pl.DataFrame | None:
         lf.group_by([*keys, "WEAPONTYPECLASS"])
         .agg(pl.len().alias("rows"))
         .collect(engine="streaming")
-        .sort("rows", descending=True)
+        .sort("rows", *keys, descending=[True, *[False] * len(keys)], nulls_last=True)
     )
     rules, mismatches = [], 0
     for r in df.iter_rows(named=True):
@@ -907,4 +961,4 @@ def run(cfg: Settings, force: bool = False) -> None:
         sanitized.unlink(missing_ok=True)
         stats_path.unlink(missing_ok=True)
     clean_parquet.unlink(missing_ok=True)
-    mark_stage(cfg, STAGE, ["ingest", "paths"], rows=summary["rows_partitioned"], engine=engine)
+    mark_stage(cfg, STAGE, outputs(cfg), rows=summary["rows_partitioned"], engine=engine)

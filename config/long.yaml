@@ -1,0 +1,26 @@
+# Longer generator training, to measure what the 20-minute cap of the default profile costs:
+# the Medium model and caps that are not expected to bind. Hours of unattended training.
+#
+# Outputs go to data/long/ and reports/long/, so the default run is never overwritten. The
+# sample, the seed and the held-out months are the default profile's: the two generators
+# differ in model size and training time only.
+#
+#   uv run thor --config config/long.yaml all --only ingest --only ml --only synth
+#   uv run thor --config config/long.yaml synth-missions      # optional: two more training runs
+#   uv run python scripts/compare_generators.py config/default.yaml config/long.yaml
+#
+# To score both generators with the same classifier, copy reports/tables/ml_best_params.json
+# to reports/long/tables/ before the first command (it also skips the 15-minute search).
+# To tell model size from training time, copy this file, set `model: MOSTLY_AI/Small` and
+# give it its own directories, then pass all three files to the comparison script.
+paths:
+  interim_dir: data/long/interim
+  processed_dir: data/long/processed
+  reports_dir: reports/long
+  docs_dir: reports/long/docs
+synth:
+  model: MOSTLY_AI/Medium
+  max_training_time: 240             # minutes; training stops earlier once the validation loss stops improving
+  local_dir: data/long/interim/mostlyai
+missions:
+  max_training_time: 90              # minutes per table
