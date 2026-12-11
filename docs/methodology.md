@@ -1185,8 +1185,10 @@ an existing repository keeps its visibility, and an upload into a public one nee
   out of the hash, so moving the repository does not invalidate a run.
 * `thor synth` keeps a separate key for the training itself. When only the classifier
   changed, the saved generator output is evaluated again and nothing is trained.
-* `uv.lock` pins every package. On Linux, torch comes from the PyTorch CPU index, which avoids
-  ~3 GB of unused CUDA libraries.
+* `uv.lock` pins every package. On Linux, torch, torchvision and torchaudio come from the
+  PyTorch CPU index, which avoids ~3 GB of unused CUDA libraries. All three must come from
+  it: the torchvision and torchaudio wheels on PyPI are built for the CUDA torch and do not
+  load next to the CPU one.
 * MOSTLY AI training is not bit-for-bit reproducible across machines (multi-threaded CPU
   training). The exported generator zip is the reproducible artefact.
 * The Optuna search is time-boxed, so the number of completed trials depends on the machine

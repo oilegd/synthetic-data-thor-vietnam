@@ -46,8 +46,10 @@ dependencies = [
     "contextily>=1.6",
     # synthetic data (local mode only, CPU)
     "mostlyai[local]>=6.3,<7",
-    # listed only to pin the CPU build on Linux (see [tool.uv.sources]); mostlyai needs it
+    # listed only to pin the CPU builds on Linux (see [tool.uv.sources]); mostlyai needs them
     "torch>=2.4",
+    "torchvision>=0.19",
+    "torchaudio>=2.4",
     "pandera[polars]>=0.36.0",
     "splink>=5.0.0",
     "mapie>=1.6.0",
@@ -79,7 +81,12 @@ dev = [
 [tool.uv.sources]
 # CPU-only target: on Linux, PyPI's default torch wheel pulls ~3 GB of CUDA libraries that are
 # never used here. Windows and macOS wheels on PyPI are CPU builds already.
+# torchvision and torchaudio must come from the same index: PyPI's Linux wheels are built for
+# the CUDA torch and do not load next to the CPU one ("operator torchvision::nms does not
+# exist"), and MOSTLY AI's local mode then reports that it is not installed.
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchaudio = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
