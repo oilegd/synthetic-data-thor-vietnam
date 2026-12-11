@@ -6,10 +6,10 @@
   "pct_valid_coords": 75.8,
   "engine": "polars",
   "timings_s": {
-    "sanitize": 17.3,
-    "infer_types": 10.4,
-    "clean": 18.6,
-    "partition": 10.0
+    "sanitize": 16.3,
+    "infer_types": 9.9,
+    "clean": 20.8,
+    "partition": 12.2
   },
   "sanitizer": {
     "raw_path": "data/raw/THOR_Vietnam_7_31_2013.csv",
@@ -22,7 +22,7 @@
     "repaired_stray_quotes": 11,
     "empty": 0,
     "rejected": 0,
-    "seconds": 17.272587800005567
+    "seconds": 16.331701499999326
   },
   "column_types": {
     "SOURCERECORD": "string",

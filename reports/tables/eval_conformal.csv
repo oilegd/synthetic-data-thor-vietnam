@@ -1,13 +1,25 @@
-split,score,confidence,n,coverage,mean_set_size,empty_share,singleton_share
-time (1971 -> 1972+),lac,0.8000,131425,0.8172,1.2299,0.0000,0.7972
-time (1971 -> 1972+),lac,0.9000,131425,0.8879,1.8291,0.0000,0.5796
-time (1971 -> 1972+),lac,0.9500,131425,0.9451,2.4362,0.0000,0.4825
-"random (same rows, shuffled)",lac,0.8000,99999,0.7988,1.2199,0.0000,0.8019
-"random (same rows, shuffled)",lac,0.9000,99999,0.9002,2.0272,0.0000,0.5180
-"random (same rows, shuffled)",lac,0.9500,99999,0.9501,2.6162,0.0000,0.4385
-time (1971 -> 1972+),aps,0.8000,131425,0.8678,1.6994,0.0000,0.6126
-time (1971 -> 1972+),aps,0.9000,131425,0.9209,2.2326,0.0000,0.5270
-time (1971 -> 1972+),aps,0.9500,131425,0.9600,2.9133,0.0000,0.2664
-"random (same rows, shuffled)",aps,0.8000,99999,0.8738,1.7997,0.0000,0.5630
-"random (same rows, shuffled)",aps,0.9000,99999,0.9341,2.4622,0.0000,0.4592
-"random (same rows, shuffled)",aps,0.9500,99999,0.9698,3.2742,0.0000,0.1538
+split,score,thresholds,confidence,n,coverage,mean_set_size,empty_share,singleton_share,lowest_class_coverage
+time (1971 -> 1972+),lac,one for all classes,0.8000,131425,0.7929,0.8924,0.1076,0.8924,0.0000
+time (1971 -> 1972+),lac,one for all classes,0.9000,131425,0.8708,1.1286,0.0017,0.8697,0.0038
+time (1971 -> 1972+),lac,one for all classes,0.9500,131425,0.9151,1.3642,0.0000,0.7297,0.0038
+"random (same rows, shuffled)",lac,one for all classes,0.8000,99999,0.7987,0.8979,0.1024,0.8972,0.0000
+"random (same rows, shuffled)",lac,one for all classes,0.9000,99999,0.9006,1.2281,0.0000,0.7952,0.0066
+"random (same rows, shuffled)",lac,one for all classes,0.9500,99999,0.9518,1.6005,0.0000,0.6421,0.0132
+time (1971 -> 1972+),aps,one for all classes,0.8000,131425,0.9213,1.4151,0.0000,0.7143,0.0038
+time (1971 -> 1972+),aps,one for all classes,0.9000,131425,0.9521,1.6901,0.0000,0.6373,0.0075
+time (1971 -> 1972+),aps,one for all classes,0.9500,131425,0.9706,1.9516,0.0000,0.5953,0.0113
+"random (same rows, shuffled)",aps,one for all classes,0.8000,99999,0.9388,1.4864,0.0000,0.6787,0.0132
+"random (same rows, shuffled)",aps,one for all classes,0.9000,99999,0.9684,1.8240,0.0000,0.5839,0.0197
+"random (same rows, shuffled)",aps,one for all classes,0.9500,99999,0.9818,2.1739,0.0000,0.5327,0.0197
+time (1971 -> 1972+),lac,one per class,0.8000,131425,0.7100,1.1599,0.0777,0.7191,0.0000
+time (1971 -> 1972+),lac,one per class,0.9000,131425,0.8116,1.6222,0.0186,0.6180,0.0092
+time (1971 -> 1972+),lac,one per class,0.9500,131425,0.8782,2.2875,0.0001,0.3983,0.0092
+"random (same rows, shuffled)",lac,one per class,0.8000,99999,0.8027,1.5957,0.0563,0.5945,0.7958
+"random (same rows, shuffled)",lac,one per class,0.9000,99999,0.9010,2.2323,0.0033,0.5428,0.8977
+"random (same rows, shuffled)",lac,one per class,0.9500,99999,0.9504,2.8812,0.0000,0.4757,0.9459
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.8000,131425,0.7963,0.9274,0.0897,0.8931,0.0000
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,131425,0.8919,1.2446,0.0063,0.7933,0.0038
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9500,131425,0.9392,1.5654,0.0001,0.6772,0.0038
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.8000,131425,0.7669,1.4615,0.0610,0.6521,0.5992
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,131425,0.8666,1.9843,0.0059,0.6119,0.7248
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9500,131425,0.9280,2.5362,0.0000,0.5295,0.7798

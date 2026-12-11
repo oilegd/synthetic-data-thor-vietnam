@@ -1,0 +1,5 @@
+month,real,detected_as_gap,expected_by_detector,detector_error,adjacent_months_mean,adjacent_error
+1966-09,39372,true,37999,-0.0349,38026,-0.0342
+1968-09,102244,true,51672,-0.4946,61098,-0.4024
+1970-09,51312,true,56474,0.1006,50810,-0.0098
+1972-09,48946,true,49070,0.0025,53666,0.0964

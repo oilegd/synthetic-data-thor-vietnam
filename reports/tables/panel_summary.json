@@ -221,7 +221,7 @@
       "p_sim": 0.001
     }
   ],
-  "seconds": 82.2,
+  "seconds": 68.8,
   "tda_correlations": [
     {
       "grid_stat": "moran_i",
@@ -337,38 +337,80 @@
       {
         "method": "lightgbm",
         "rows": 15960,
-        "mae": 22.683316831237324,
-        "rmse": 122.58850347443098,
-        "poisson_deviance": 33.572819679710435,
-        "spearman": 0.5938903021684219,
-        "precision_at_20": 0.5694444444444443
+        "mae": 20.894360902255638,
+        "mae_of_mean": 21.043841850406206,
+        "rmse": 118.96972432310905,
+        "poisson_deviance": 33.30768935446543,
+        "crps": 19.950312732371426,
+        "interval_score": 368.226754385965,
+        "interval_coverage": 0.8174185463659148,
+        "spearman": 0.5943105493747244,
+        "precision_at_20": 0.5479166666666667
       },
       {
         "method": "persistence",
         "rows": 15960,
         "mae": 18.726441102756894,
+        "mae_of_mean": 18.726441102756894,
         "rmse": 111.3736964037136,
         "poisson_deviance": 57.667540164395845,
+        "crps": 17.879952140332676,
+        "interval_score": 330.40482456140364,
+        "interval_coverage": 0.8275062656641604,
         "spearman": 0.7643715870732396,
         "precision_at_20": 0.5770833333333333
+      },
+      {
+        "method": "roll3",
+        "rows": 15960,
+        "mae": 24.2937343358396,
+        "mae_of_mean": 24.332581453634084,
+        "rmse": 134.0206861092998,
+        "poisson_deviance": 46.965067172259744,
+        "crps": 23.34293908657834,
+        "interval_score": 435.57556390977453,
+        "interval_coverage": 0.8130952380952381,
+        "spearman": 0.7164281339873773,
+        "precision_at_20": 0.4958333333333333
       },
       {
         "method": "seasonal",
         "rows": 15960,
         "mae": 46.77042606516291,
+        "mae_of_mean": 46.77042606516291,
         "rmse": 241.13186499463208,
         "poisson_deviance": 297.9450365793283,
+        "crps": 45.684026884821414,
+        "interval_score": 879.0504385964915,
+        "interval_coverage": 0.7469298245614036,
         "spearman": 0.5332541439222465,
         "precision_at_20": 0.20625000000000002
       },
       {
         "method": "cell_mean",
         "rows": 15960,
-        "mae": 62.75142320085929,
+        "mae": 62.644423558897245,
+        "mae_of_mean": 62.75142320085929,
         "rmse": 230.69185852514414,
         "poisson_deviance": 124.00583255138557,
+        "crps": 60.60809651435349,
+        "interval_score": 1146.2047619047623,
+        "interval_coverage": 0.6330827067669172,
         "spearman": 0.4911351545527789,
         "precision_at_20": 0.29583333333333334
+      },
+      {
+        "method": "zero",
+        "rows": 15960,
+        "mae": 29.464473684210525,
+        "mae_of_mean": 29.464473684210525,
+        "rmse": 187.2764821444781,
+        "poisson_deviance": 1542.254930453686,
+        "crps": 29.464473684210525,
+        "interval_score": 589.2894736842106,
+        "interval_coverage": 0.818295739348371,
+        "spearman": NaN,
+        "precision_at_20": 0.0
       }
     ],
     "trees": 470,
@@ -406,43 +448,43 @@
     "importance": [
       {
         "feature": "roll3",
-        "gain_share": 0.5146
+        "gain_share": 0.5073
       },
       {
         "feature": "lag1",
-        "gain_share": 0.3555
+        "gain_share": 0.3813
       },
       {
         "feature": "roll12",
-        "gain_share": 0.0621
+        "gain_share": 0.0467
       },
       {
         "feature": "theater_lag1",
-        "gain_share": 0.0248
-      },
-      {
-        "feature": "month_of_year",
-        "gain_share": 0.0086
-      },
-      {
-        "feature": "lag12",
-        "gain_share": 0.0077
-      },
-      {
-        "feature": "splag1",
-        "gain_share": 0.0047
-      },
-      {
-        "feature": "lat",
-        "gain_share": 0.0037
+        "gain_share": 0.0236
       },
       {
         "feature": "lag2",
-        "gain_share": 0.0037
+        "gain_share": 0.0068
+      },
+      {
+        "feature": "month_of_year",
+        "gain_share": 0.0068
+      },
+      {
+        "feature": "lag12",
+        "gain_share": 0.0064
+      },
+      {
+        "feature": "splag1",
+        "gain_share": 0.0046
       },
       {
         "feature": "lag3",
-        "gain_share": 0.0036
+        "gain_share": 0.0038
+      },
+      {
+        "feature": "lat",
+        "gain_share": 0.0031
       }
     ]
   }

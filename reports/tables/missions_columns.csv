@@ -1,13 +1,16 @@
 column,constant_share,table
 AIRCRAFT_ROOT,,missions (key)
-MILSERVICE,0.9988,missions
-TAKEOFFLOCATION,0.9902,missions
-MFUNC_DESC,0.9613,missions
-PERIODOFDAY,0.9918,missions
-TGTCOUNTRY,0.9801,missions
-TGTTYPE,0.7079,records
-WEAPONTYPE,0.2636,records
-WEAPONTYPECLASS,0.3428,records
-NUMWEAPONSDELIVERED,0.1746,records
-WEAPONTYPEWEIGHT,0.3013,records
-LATLON,,records (coordinates)
+MILSERVICE,0.9990,missions
+TAKEOFFLOCATION,0.9909,missions
+MFUNC_DESC,0.9586,missions
+PERIODOFDAY,0.9933,missions
+TGTCOUNTRY,0.9813,missions
+TGTTYPE,0.7110,records
+WEAPONTYPE,0.2520,records
+WEAPONTYPECLASS,0.3335,records (looked up from WEAPONTYPE)
+NUMWEAPONSDELIVERED,0.1657,records
+WEAPONTYPEWEIGHT,0.2925,records (looked up from WEAPONTYPE)
+TARGET_LATLON,,missions (target coordinates)
+AT_TARGET,,records (at the target?)
+OFFSET_NORTH_KM,,records (km from the target)
+OFFSET_EAST_KM,,records (km from the target)

@@ -1,0 +1,7 @@
+task,design,n,fill_target,strata_distance,reachable_share
+WEAPONTYPECLASS,random,5000,missing_weapon_class,0.8460,0.9949
+WEAPONTYPECLASS,structured,5000,missing_weapon_class,0.5328,0.9949
+LATLON,random,5000,invalid_coords,0.7307,0.4435
+LATLON,structured,5000,invalid_coords,0.6196,0.4435
+TGTTYPE,random,5000,,,
+MFUNC_DESC,random,5000,,,

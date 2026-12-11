@@ -1,0 +1,69 @@
+{
+  "signature": {
+    "classes": [
+      "CLUSTER",
+      "GP_BOMB",
+      "GUIDED_BOMB",
+      "GUN",
+      "INCENDIARY",
+      "MINE",
+      "MISSILE",
+      "NON_ORDNANCE",
+      "OTHER_BOMB",
+      "ROCKET"
+    ],
+    "early_stopping_rounds": 100,
+    "features": [
+      "year",
+      "month",
+      "dayofweek",
+      "TGTLATDD_DDD_WGS84",
+      "TGTLONDDD_DDD_WGS84",
+      "NUMWEAPONSDELIVERED",
+      "campaign_phase",
+      "TGTCOUNTRY",
+      "TGTTYPE",
+      "AIRCRAFT_ROOT",
+      "MILSERVICE",
+      "PERIODOFDAY",
+      "MFUNC_DESC",
+      "SOURCERECORD"
+    ],
+    "lgbm": {
+      "cat_smooth": 10,
+      "colsample_bytree": 0.8,
+      "learning_rate": 0.05,
+      "max_cat_to_onehot": 8,
+      "min_child_samples": 50,
+      "n_estimators": 3000,
+      "num_leaves": 63,
+      "reg_lambda": 1.0,
+      "subsample": 0.8,
+      "subsample_freq": 1,
+      "verbose": -1
+    },
+    "rows": {
+      "train": 420682,
+      "valid": 27194
+    },
+    "search_trees": 600,
+    "seed": 42,
+    "split": {
+      "test_start_year": 1972,
+      "train_end_year": 1970,
+      "valid_year": 1971
+    },
+    "target": "WEAPONTYPECLASS"
+  },
+  "params": {
+    "learning_rate": 0.039328456435390964,
+    "num_leaves": 19,
+    "min_child_samples": 48,
+    "feature_fraction": 0.7560952642268406,
+    "bagging_fraction": 0.8738515081120429,
+    "lambda_l2": 0.006963757581019954,
+    "cat_smooth": 4.600170943847566
+  },
+  "best_value": 0.44009975438573773,
+  "trials": 22
+}

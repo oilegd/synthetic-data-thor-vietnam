@@ -1,10 +1,10 @@
 {
   "counts": {
     "fail": 2,
-    "warn": 15,
+    "warn": 18,
     "info": 17,
-    "skipped": 2,
-    "pass": 43
+    "skipped": 6,
+    "pass": 49
   },
   "facts": {
     "flagged_months": [

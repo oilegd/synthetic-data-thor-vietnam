@@ -1,11 +1,11 @@
 Column 1,Column 2,Metric,Score,Score (shared bins),Real Correlation,Synthetic Correlation,Real Association,Meets Threshold?
-AIRCRAFT_ROOT,MFUNC_DESC,ContingencySimilarity,0.8302,0.8302,,,0.3742,true
-AIRCRAFT_ROOT,LAT,ContingencySimilarity,0.4302,0.8494,,,0.3162,true
-TGTCOUNTRY,AIRCRAFT_ROOT,ContingencySimilarity,0.8521,0.8521,,,0.4665,true
-MILSERVICE,WEAPONTYPE,ContingencySimilarity,0.8656,0.8656,,,0.4142,true
-campaign_phase,AIRCRAFT_ROOT,ContingencySimilarity,0.8670,0.8670,,,0.3099,true
-TGTCOUNTRY,MFUNC_DESC,ContingencySimilarity,0.8830,0.8830,,,0.5363,true
-TGTTYPE,LAT,ContingencySimilarity,0.4505,0.8831,,,0.3086,true
-WEAPONTYPECLASS,MFUNC_DESC,ContingencySimilarity,0.8839,0.8839,,,0.3056,true
-WEAPONTYPE,PERIODOFDAY,ContingencySimilarity,0.8911,0.8911,,,0.3385,true
-AIRCRAFT_ROOT,MILSERVICE,ContingencySimilarity,0.8937,0.8937,,,0.6878,true
+AIRCRAFT_ROOT,MFUNC_DESC,ContingencySimilarity,0.7952,0.7952,,,0.3797,true
+TGTCOUNTRY,AIRCRAFT_ROOT,ContingencySimilarity,0.8306,0.8306,,,0.4286,true
+WEAPONTYPECLASS,MFUNC_DESC,ContingencySimilarity,0.8460,0.8460,,,0.3122,true
+TGTCOUNTRY,MFUNC_DESC,ContingencySimilarity,0.8540,0.8540,,,0.4928,true
+AIRCRAFT_ROOT,LAT,ContingencySimilarity,0.5623,0.8598,,,0.3147,true
+AIRCRAFT_ROOT,MILSERVICE,ContingencySimilarity,0.8623,0.8623,,,0.6391,true
+TGTCOUNTRY,TGTTYPE,ContingencySimilarity,0.8661,0.8661,,,0.3268,true
+campaign_phase,AIRCRAFT_ROOT,ContingencySimilarity,0.8686,0.8686,,,0.3126,true
+MILSERVICE,MFUNC_DESC,ContingencySimilarity,0.8719,0.8719,,,0.3580,true
+PERIODOFDAY,MFUNC_DESC,ContingencySimilarity,0.8730,0.8730,,,0.4360,true

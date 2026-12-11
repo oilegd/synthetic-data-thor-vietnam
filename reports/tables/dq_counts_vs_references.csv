@@ -1,0 +1,6 @@
+name,records,published,difference,agrees,where,source,verified
+rows,4670420,4670416.0000,0.0000,true,(every record),"Yamada & Yamada (2021), J. Development Economics 150:102611, data section",true
+with_coordinates_south_vietnam,1658623,1620422.0000,0.0236,true,TGTCOUNTRY = 'SOUTH VIETNAM' AND TGTLATDD_DDD_WGS84 IS NOT NULL AND TGTLONDDD_DDD_WGS84 IS NOT NULL,"D. Farrell, blog post on plotting the THOR South-East Asia records",true
+with_coordinates_laos,1087017,1041519.0000,0.0437,true,TGTCOUNTRY = 'LAOS' AND TGTLATDD_DDD_WGS84 IS NOT NULL AND TGTLONDDD_DDD_WGS84 IS NOT NULL,"D. Farrell, blog post on plotting the THOR South-East Asia records",true
+with_coordinates_north_vietnam,607482,581897.0000,0.0440,true,TGTCOUNTRY = 'NORTH VIETNAM' AND TGTLATDD_DDD_WGS84 IS NOT NULL AND TGTLONDDD_DDD_WGS84 IS NOT NULL,"D. Farrell, blog post on plotting the THOR South-East Asia records",true
+with_coordinates_cambodia,147097,144944.0000,0.0149,true,TGTCOUNTRY = 'CAMBODIA' AND TGTLATDD_DDD_WGS84 IS NOT NULL AND TGTLONDDD_DDD_WGS84 IS NOT NULL,"D. Farrell, blog post on plotting the THOR South-East Asia records",true

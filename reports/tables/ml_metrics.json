@@ -18,12 +18,15 @@
     "dayofweek",
     "TGTLATDD_DDD_WGS84",
     "TGTLONDDD_DDD_WGS84",
+    "NUMWEAPONSDELIVERED",
     "campaign_phase",
     "TGTCOUNTRY",
     "TGTTYPE",
     "AIRCRAFT_ROOT",
     "MILSERVICE",
-    "PERIODOFDAY"
+    "PERIODOFDAY",
+    "MFUNC_DESC",
+    "SOURCERECORD"
   ],
   "sample_rows": 499997,
   "split_sizes": {
@@ -37,42 +40,161 @@
     "metric": "multi_logloss",
     "seed": 42,
     "deterministic": true,
-    "learning_rate": 0.05301284699158527,
-    "num_leaves": 104,
-    "min_child_samples": 182,
-    "bagging_fraction": 0.9478259168922937,
+    "learning_rate": 0.039328456435390964,
+    "num_leaves": 19,
+    "min_child_samples": 48,
+    "bagging_fraction": 0.8738515081120429,
     "bagging_freq": 1,
-    "feature_fraction": 0.9296199218212887,
+    "feature_fraction": 0.7560952642268406,
     "reg_lambda": 1.0,
     "max_cat_to_onehot": 8,
-    "cat_smooth": 6.21343748547409,
+    "cat_smooth": 4.600170943847566,
     "verbose": -1,
-    "lambda_l2": 0.0017467380778976576
+    "lambda_l2": 0.006963757581019954
   },
-  "fit_seconds": 43.1,
-  "optuna_trials": 29,
+  "class_weights": "none",
+  "trees": 215,
+  "fit_seconds": 167.0,
+  "search": {
+    "reused": false,
+    "trials": 22,
+    "best_value": 0.44009975438573773
+  },
+  "optuna_trials": 22,
+  "ablation": [
+    {
+      "variant": "without NUMWEAPONSDELIVERED, MFUNC_DESC, SOURCERECORD",
+      "features": 11,
+      "class_weights": "none",
+      "trained_on": "<= 1970",
+      "trees": 96,
+      "valid_macro_f1": 0.3161899406038306,
+      "test_macro_f1": 0.2616690319250902,
+      "test_balanced_accuracy": 0.2838865318164506,
+      "test_accuracy": 0.7662746301874485,
+      "scored": false
+    },
+    {
+      "variant": "class weights: none",
+      "features": 14,
+      "class_weights": "none",
+      "trained_on": "<= 1970",
+      "trees": 215,
+      "valid_macro_f1": 0.44009975438573773,
+      "test_macro_f1": 0.3531747844357288,
+      "test_balanced_accuracy": 0.3506790519255326,
+      "test_accuracy": 0.7901997275570307,
+      "scored": false
+    },
+    {
+      "variant": "class weights: sqrt",
+      "features": 14,
+      "class_weights": "sqrt",
+      "trained_on": "<= 1970",
+      "trees": 97,
+      "valid_macro_f1": 0.422452372742754,
+      "test_macro_f1": 0.3598433578557284,
+      "test_balanced_accuracy": 0.3730496726783914,
+      "test_accuracy": 0.7846357514245698,
+      "scored": false
+    },
+    {
+      "variant": "class weights: balanced",
+      "features": 14,
+      "class_weights": "balanced",
+      "trained_on": "<= 1970",
+      "trees": 25,
+      "valid_macro_f1": 0.3836243823848031,
+      "test_macro_f1": 0.3394760724756983,
+      "test_balanced_accuracy": 0.3712480084335784,
+      "test_accuracy": 0.7297442489591527,
+      "scored": false
+    },
+    {
+      "variant": "scored model: chosen weights, fitted again",
+      "features": 14,
+      "class_weights": "none",
+      "trained_on": "<= 1971",
+      "trees": 215,
+      "valid_macro_f1": null,
+      "test_macro_f1": 0.40947557399893125,
+      "test_balanced_accuracy": 0.4035232779477882,
+      "test_accuracy": 0.8260585944245122,
+      "scored": true
+    }
+  ],
+  "source_by_split": [
+    {
+      "split": "train",
+      "SOURCERECORD": "CACTA6669",
+      "rows": 334708,
+      "share": 0.7956318549403112
+    },
+    {
+      "split": "train",
+      "SOURCERECORD": "CACTA6570",
+      "rows": 57295,
+      "share": 0.13619551109864458
+    },
+    {
+      "split": "train",
+      "SOURCERECORD": "SEADAB",
+      "rows": 22414,
+      "share": 0.05328014985190714
+    },
+    {
+      "split": "train",
+      "SOURCERECORD": "SACCOACT",
+      "rows": 6265,
+      "share": 0.014892484109137068
+    },
+    {
+      "split": "valid",
+      "SOURCERECORD": "SEADAB",
+      "rows": 25343,
+      "share": 0.9319335147458998
+    },
+    {
+      "split": "valid",
+      "SOURCERECORD": "SACCOACT",
+      "rows": 1851,
+      "share": 0.06806648525410017
+    },
+    {
+      "split": "test",
+      "SOURCERECORD": "SEADAB",
+      "rows": 46899,
+      "share": 0.8998100573665125
+    },
+    {
+      "split": "test",
+      "SOURCERECORD": "SACCOACT",
+      "rows": 5222,
+      "share": 0.10018994263348746
+    }
+  ],
   "time_split_valid": {
     "n": 27194,
-    "macro_f1": 0.33738064020393493,
-    "balanced_accuracy": 0.3312396448931686,
-    "accuracy": 0.7011473119070383,
-    "best_iteration": 45,
+    "macro_f1": 0.44009975438573773,
+    "balanced_accuracy": 0.4301694642917912,
+    "accuracy": 0.7718982128410679,
+    "best_iteration": 215,
     "classes_absent_from_eval": []
   },
   "time_split_test": {
     "n": 52121,
-    "macro_f1": 0.2666663686131372,
-    "balanced_accuracy": 0.27786454666953175,
-    "accuracy": 0.7621496133995894,
-    "best_iteration": 45,
+    "macro_f1": 0.40947557399893125,
+    "balanced_accuracy": 0.4035232779477882,
+    "accuracy": 0.8260585944245122,
+    "best_iteration": 215,
     "classes_absent_from_eval": []
   },
   "random_split_test": {
     "n": 100000,
-    "macro_f1": 0.4099783251583965,
-    "balanced_accuracy": 0.3850472549860159,
-    "accuracy": 0.58561,
-    "best_iteration": 202,
+    "macro_f1": 0.6136237679318656,
+    "balanced_accuracy": 0.5852259838697225,
+    "accuracy": 0.76459,
+    "best_iteration": 3000,
     "classes_absent_from_eval": []
   }
 }

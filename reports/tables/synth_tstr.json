@@ -13,172 +13,172 @@
   ],
   "params_from": "lgbm_weapontypeclass.joblib",
   "TRTR": {
-    "n": 19527,
-    "macro_f1": 0.3622483125085517,
-    "balanced_accuracy": 0.342484753007566,
-    "accuracy": 0.5807855789419778,
-    "best_iteration": 98,
+    "n": 19377,
+    "macro_f1": 0.5386044397898293,
+    "balanced_accuracy": 0.5091096803429493,
+    "accuracy": 0.7409299685193786,
+    "best_iteration": 861,
     "per_class": {
       "CLUSTER": {
-        "precision": 0.42394822006472493,
-        "recall": 0.28854625550660795,
-        "f1-score": 0.34338138925294887,
-        "support": 1362.0
+        "precision": 0.5730145175064048,
+        "recall": 0.4782608695652174,
+        "f1-score": 0.5213675213675214,
+        "support": 1403.0
       },
       "GP_BOMB": {
-        "precision": 0.585805649316042,
-        "recall": 0.8256134201301953,
-        "f1-score": 0.6853372129273615,
-        "support": 7988.0
+        "precision": 0.7533289674743506,
+        "recall": 0.8644789579158316,
+        "f1-score": 0.8050857342820483,
+        "support": 7984.0
       },
       "GUN": {
-        "precision": 0.431845120505729,
-        "recall": 0.3074542897327707,
-        "f1-score": 0.3591850147880381,
-        "support": 3555.0
+        "precision": 0.7276595744680852,
+        "recall": 0.7008196721311475,
+        "f1-score": 0.7139874739039666,
+        "support": 3416.0
       },
       "INCENDIARY": {
-        "precision": 0.35784313725490197,
-        "recall": 0.16186252771618626,
-        "f1-score": 0.22290076335877862,
-        "support": 1804.0
+        "precision": 0.5171909290416972,
+        "recall": 0.4017045454545455,
+        "f1-score": 0.45219059801726896,
+        "support": 1760.0
       },
       "MINE": {
-        "precision": 0.5263157894736842,
-        "recall": 0.16393442622950818,
-        "f1-score": 0.25,
-        "support": 61.0
+        "precision": 0.6666666666666666,
+        "recall": 0.3050847457627119,
+        "f1-score": 0.4186046511627907,
+        "support": 59.0
       },
       "MISSILE": {
-        "precision": 0.6035182679296346,
-        "recall": 0.5868421052631579,
-        "f1-score": 0.5950633755837225,
-        "support": 760.0
+        "precision": 0.7105263157894737,
+        "recall": 0.7480211081794196,
+        "f1-score": 0.7287917737789203,
+        "support": 758.0
       },
       "NON_ORDNANCE": {
-        "precision": 0.8679319889284303,
-        "recall": 0.8699960364645264,
-        "f1-score": 0.8689627870150436,
-        "support": 2523.0
+        "precision": 0.9459684123025769,
+        "recall": 0.913322632423756,
+        "f1-score": 0.9293589220089833,
+        "support": 2492.0
       },
       "OTHER_BOMB": {
-        "precision": 0.0,
-        "recall": 0.0,
-        "f1-score": 0.0,
-        "support": 30.0
+        "precision": 0.45454545454545453,
+        "recall": 0.11904761904761904,
+        "f1-score": 0.18867924528301888,
+        "support": 42.0
       },
       "ROCKET": {
-        "precision": 0.4574314574314574,
-        "recall": 0.22059846903270702,
-        "f1-score": 0.2976525821596244,
-        "support": 1437.0
+        "precision": 0.7141608391608392,
+        "recall": 0.5603566529492455,
+        "f1-score": 0.627978478093774,
+        "support": 1458.0
       },
       "__OTHER__": {
         "precision": 0.0,
         "recall": 0.0,
         "f1-score": 0.0,
-        "support": 7.0
+        "support": 5.0
       },
-      "accuracy": 0.5807855789419778,
+      "accuracy": 0.7409299685193786,
       "macro avg": {
-        "precision": 0.4254639630904604,
-        "recall": 0.342484753007566,
-        "f1-score": 0.3622483125085517,
-        "support": 19527.0
+        "precision": 0.6063061676955549,
+        "recall": 0.5091096803429493,
+        "f1-score": 0.5386044397898293,
+        "support": 19377.0
       },
       "weighted avg": {
-        "precision": 0.5518252667921472,
-        "recall": 0.5807855789419778,
-        "f1-score": 0.5484095279020308,
-        "support": 19527.0
+        "precision": 0.7333468525891652,
+        "recall": 0.7409299685193786,
+        "f1-score": 0.7333808752802224,
+        "support": 19377.0
       }
     },
     "classes_absent_from_eval": [],
-    "n_train": 69700
+    "n_train": 70281
   },
   "TSTR": {
-    "n": 19527,
-    "macro_f1": 0.22868748018933763,
-    "balanced_accuracy": 0.23620607082322503,
-    "accuracy": 0.522865775592769,
-    "best_iteration": 55,
+    "n": 19377,
+    "macro_f1": 0.3687542663283223,
+    "balanced_accuracy": 0.3535177851195604,
+    "accuracy": 0.6457139908138515,
+    "best_iteration": 190,
     "per_class": {
       "CLUSTER": {
-        "precision": 0.27355072463768115,
-        "recall": 0.22173274596182085,
-        "f1-score": 0.24493106244931062,
-        "support": 1362.0
+        "precision": 0.4190871369294606,
+        "recall": 0.2879543834640057,
+        "f1-score": 0.3413603717786227,
+        "support": 1403.0
       },
       "GP_BOMB": {
-        "precision": 0.5081615120274914,
-        "recall": 0.8885828743114672,
-        "f1-score": 0.6465658589907087,
-        "support": 7988.0
+        "precision": 0.6447537081120673,
+        "recall": 0.8820140280561122,
+        "f1-score": 0.7449486935364434,
+        "support": 7984.0
       },
       "GUN": {
-        "precision": 0.35766423357664234,
-        "recall": 0.13783403656821377,
-        "f1-score": 0.19898477157360406,
-        "support": 3555.0
+        "precision": 0.5914560770156438,
+        "recall": 0.5755269320843092,
+        "f1-score": 0.5833827893175074,
+        "support": 3416.0
       },
       "INCENDIARY": {
-        "precision": 0.15789473684210525,
-        "recall": 0.0016629711751662971,
-        "f1-score": 0.0032912781130005485,
-        "support": 1804.0
+        "precision": 0.4,
+        "recall": 0.13977272727272727,
+        "f1-score": 0.2071578947368421,
+        "support": 1760.0
       },
       "MINE": {
         "precision": 0.0,
         "recall": 0.0,
         "f1-score": 0.0,
-        "support": 61.0
+        "support": 59.0
       },
       "MISSILE": {
-        "precision": 0.5392670157068062,
-        "recall": 0.2710526315789474,
-        "f1-score": 0.3607705779334501,
-        "support": 760.0
+        "precision": 0.5641361256544503,
+        "recall": 0.5686015831134564,
+        "f1-score": 0.5663600525624178,
+        "support": 758.0
       },
       "NON_ORDNANCE": {
-        "precision": 0.7942402425161046,
-        "recall": 0.8307570352754657,
-        "f1-score": 0.8120883378535452,
-        "support": 2523.0
+        "precision": 0.918918918918919,
+        "recall": 0.8186195826645265,
+        "f1-score": 0.865874363327674,
+        "support": 2492.0
       },
       "OTHER_BOMB": {
         "precision": 0.0,
         "recall": 0.0,
         "f1-score": 0.0,
-        "support": 30.0
+        "support": 42.0
       },
       "ROCKET": {
-        "precision": 0.3333333333333333,
-        "recall": 0.010438413361169102,
-        "f1-score": 0.020242914979757085,
-        "support": 1437.0
+        "precision": 0.676678445229682,
+        "recall": 0.2626886145404664,
+        "f1-score": 0.3784584980237154,
+        "support": 1458.0
       },
       "__OTHER__": {
         "precision": 0.0,
         "recall": 0.0,
         "f1-score": 0.0,
-        "support": 7.0
+        "support": 5.0
       },
-      "accuracy": 0.522865775592769,
+      "accuracy": 0.6457139908138515,
       "macro avg": {
-        "precision": 0.29641117986401644,
-        "recall": 0.23620607082322503,
-        "f1-score": 0.22868748018933763,
-        "support": 19527.0
+        "precision": 0.4215030411860223,
+        "recall": 0.3535177851195604,
+        "f1-score": 0.3687542663283223,
+        "support": 19377.0
       },
       "weighted avg": {
-        "precision": 0.4547969357538561,
-        "recall": 0.522865775592769,
-        "f1-score": 0.438565376237701,
-        "support": 19527.0
+        "precision": 0.6277682365743465,
+        "recall": 0.6457139908138515,
+        "f1-score": 0.6153111832182108,
+        "support": 19377.0
       }
     },
     "classes_absent_from_eval": [],
-    "n_train": 74201
+    "n_train": 67638
   },
-  "macro_f1_ratio": 0.6313003326521747
+  "macro_f1_ratio": 0.6846476543569066
 }

@@ -1,9 +1,9 @@
 {
-  "generator_id": "e269a0ae-67c0-45e4-badc-189ec35afa06",
+  "generator_id": "8880e46c-0b8c-486b-8c80-957c9b25a93b",
   "model": "MOSTLY_AI/Small",
-  "train_rows": 159998,
+  "train_rows": 159997,
   "holdout_rows": 39999,
-  "synthetic_rows": 159998,
+  "synthetic_rows": 159997,
   "columns": [
     {
       "name": "year",
@@ -38,7 +38,7 @@
       "model_encoding_type": "TABULAR_CATEGORICAL"
     },
     {
-      "name": "WEAPONTYPECLASS",
+      "name": "SOURCERECORD",
       "model_encoding_type": "TABULAR_CATEGORICAL"
     },
     {
@@ -58,67 +58,67 @@
       "model_encoding_type": "TABULAR_NUMERIC_AUTO"
     },
     {
-      "name": "WEAPONTYPEWEIGHT",
-      "model_encoding_type": "TABULAR_NUMERIC_AUTO"
-    },
-    {
       "name": "LATLON",
       "model_encoding_type": "TABULAR_LAT_LONG"
     }
   ],
-  "training_seconds": 1269.7,
-  "generation_seconds": 56.0,
+  "derived_columns": {
+    "WEAPONTYPECLASS": "WEAPONTYPE",
+    "WEAPONTYPEWEIGHT": "WEAPONTYPE"
+  },
+  "training_seconds": 1311.1,
+  "generation_seconds": 72.9,
   "max_training_time_minutes": 20.0,
-  "phase_consistency": 0.9673120914011425,
-  "share_in_months_without_real_records": 0.0004000050000625008,
-  "valid_coord_share_real": 0.756409455118189,
-  "valid_coord_share_synthetic": 0.7905848823110289,
+  "phase_consistency": 0.9706119489740432,
+  "share_in_months_without_real_records": 0.0005375100783139684,
+  "valid_coord_share_real": 0.7543141433901885,
+  "valid_coord_share_synthetic": 0.7939586367244386,
   "qa": {
     "accuracy": {
-      "overall": 0.9275599,
-      "univariate": 0.9634206,
-      "bivariate": 0.930334,
-      "trivariate": 0.888925,
+      "overall": 0.92446,
+      "univariate": 0.960892,
+      "bivariate": 0.9269432,
+      "trivariate": 0.8855447,
       "coherence": null,
-      "overall_max": 0.9867559,
-      "univariate_max": 0.9960081,
-      "bivariate_max": 0.9892355,
-      "trivariate_max": 0.9750242,
+      "overall_max": 0.987192,
+      "univariate_max": 0.996072,
+      "bivariate_max": 0.9895324,
+      "trivariate_max": 0.9759715,
       "coherence_max": null
     },
     "similarity": {
-      "cosine_similarity_training_synthetic": 0.9935102,
-      "cosine_similarity_training_holdout": 0.9993879,
-      "discriminator_auc_training_synthetic": 0.666,
-      "discriminator_auc_training_holdout": 0.509
+      "cosine_similarity_training_synthetic": 0.9937631,
+      "cosine_similarity_training_holdout": 0.9994121,
+      "discriminator_auc_training_synthetic": 0.673,
+      "discriminator_auc_training_holdout": 0.501
     },
     "distances": {
       "ims_training": 0.001,
-      "ims_holdout": 0.0,
-      "ims_trn_hol": 0.002,
-      "dcr_training": 0.109,
-      "dcr_holdout": 0.11,
-      "dcr_trn_hol": 0.094,
-      "dcr_share": 0.515,
-      "nndr_training": 0.024407078697,
-      "nndr_holdout": 0.025411530467,
-      "nndr_trn_hol": 1.25167e-07
+      "ims_holdout": 0.001,
+      "ims_trn_hol": 0.003,
+      "dcr_training": 0.084,
+      "dcr_holdout": 0.085,
+      "dcr_trn_hol": 0.067,
+      "dcr_share": 0.512,
+      "nndr_training": 0.003167167514,
+      "nndr_holdout": 2.258037e-06,
+      "nndr_trn_hol": 3.03671e-07
     },
     "report": "reports/synthetic_qa.html"
   },
   "tstr": {
     "TRTR": {
-      "macro_f1": 0.3622483125085517,
-      "balanced_accuracy": 0.342484753007566,
-      "accuracy": 0.5807855789419778
+      "macro_f1": 0.5386044397898293,
+      "balanced_accuracy": 0.5091096803429493,
+      "accuracy": 0.7409299685193786
     },
     "TSTR": {
-      "macro_f1": 0.22868748018933763,
-      "balanced_accuracy": 0.23620607082322503,
-      "accuracy": 0.522865775592769
+      "macro_f1": 0.3687542663283223,
+      "balanced_accuracy": 0.3535177851195604,
+      "accuracy": 0.6457139908138515
     }
   },
-  "macro_f1_ratio": 0.6313003326521747,
+  "macro_f1_ratio": 0.6846476543569066,
   "figures": {
     "marginals": "reports/figures/synth_marginals.png",
     "tstr": "reports/figures/synth_tstr.png",

@@ -1,0 +1,29 @@
+task,measure,bin,n,share,accuracy,design,median_km,share_within_km
+WEAPONTYPECLASS,impute_agreement,0-0.2,1945,0.3890,0.3290,random,,
+WEAPONTYPECLASS,impute_agreement,0.2-0.4,1120,0.2240,0.5152,random,,
+WEAPONTYPECLASS,impute_agreement,0.4-0.6,794,0.1588,0.6738,random,,
+WEAPONTYPECLASS,impute_agreement,0.6-0.8,670,0.1340,0.8030,random,,
+WEAPONTYPECLASS,impute_agreement,0.8-1,471,0.0942,0.9384,random,,
+WEAPONTYPECLASS,impute_agreement,0-0.2,1933,0.3866,0.3016,structured,,
+WEAPONTYPECLASS,impute_agreement,0.2-0.4,1051,0.2102,0.4434,structured,,
+WEAPONTYPECLASS,impute_agreement,0.4-0.6,820,0.1640,0.6134,structured,,
+WEAPONTYPECLASS,impute_agreement,0.6-0.8,653,0.1306,0.8239,structured,,
+WEAPONTYPECLASS,impute_agreement,0.8-1,543,0.1086,0.9227,structured,,
+LATLON,impute_spread_km,0-10 km,4,0.0008,,random,67.2653,0.2500
+LATLON,impute_spread_km,10-50 km,434,0.0874,,random,55.6488,0.2258
+LATLON,impute_spread_km,50-150 km,2145,0.4321,,random,100.8111,0.0937
+LATLON,impute_spread_km,150 km and more,2381,0.4797,,random,251.2833,0.0424
+LATLON,impute_spread_km,0-10 km,1,0.0002,,structured,231.6440,0.0000
+LATLON,impute_spread_km,10-50 km,287,0.0577,,structured,62.8265,0.1742
+LATLON,impute_spread_km,50-150 km,1945,0.3907,,structured,102.3226,0.0781
+LATLON,impute_spread_km,150 km and more,2745,0.5514,,structured,264.3178,0.0415
+TGTTYPE,impute_agreement,0-0.2,2176,0.4352,0.0997,random,,
+TGTTYPE,impute_agreement,0.2-0.4,1347,0.2694,0.2480,random,,
+TGTTYPE,impute_agreement,0.4-0.6,765,0.1530,0.4340,random,,
+TGTTYPE,impute_agreement,0.6-0.8,406,0.0812,0.6700,random,,
+TGTTYPE,impute_agreement,0.8-1,306,0.0612,0.8660,random,,
+MFUNC_DESC,impute_agreement,0-0.2,928,0.1856,0.0905,random,,
+MFUNC_DESC,impute_agreement,0.2-0.4,751,0.1502,0.3169,random,,
+MFUNC_DESC,impute_agreement,0.4-0.6,774,0.1548,0.5026,random,,
+MFUNC_DESC,impute_agreement,0.6-0.8,941,0.1882,0.7194,random,,
+MFUNC_DESC,impute_agreement,0.8-1,1606,0.3212,0.8917,random,,

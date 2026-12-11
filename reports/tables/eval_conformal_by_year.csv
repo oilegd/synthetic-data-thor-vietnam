@@ -1,25 +1,61 @@
-score,confidence,year,n,coverage,mean_set_size,empty_share,singleton_share
-lac,0.8000,1972,76400,0.7658,1.3110,0.0000,0.7266
-lac,0.8000,1973,32143,0.8496,1.1610,0.0000,0.8599
-lac,0.8000,1974,17413,0.9505,1.0310,0.0000,0.9690
-lac,0.8000,1975,5469,0.9208,1.1335,0.0000,0.8665
-lac,0.9000,1972,76400,0.8534,2.0965,0.0000,0.4598
-lac,0.9000,1973,32143,0.9237,1.6458,0.0000,0.6810
-lac,0.9000,1974,17413,0.9575,1.1687,0.0000,0.8594
-lac,0.9000,1975,5469,0.9375,1.2752,0.0000,0.7671
-lac,0.9500,1972,76400,0.9336,2.8409,0.0000,0.3659
-lac,0.9500,1973,32143,0.9573,2.1301,0.0000,0.5622
-lac,0.9500,1974,17413,0.9711,1.4963,0.0000,0.7745
-lac,0.9500,1975,5469,0.9506,1.5749,0.0000,0.7149
-aps,0.8000,1972,76400,0.8328,1.9226,0.0000,0.5043
-aps,0.8000,1973,32143,0.8943,1.5403,0.0000,0.7100
-aps,0.8000,1974,17413,0.9538,1.1570,0.0000,0.8536
-aps,0.8000,1975,5469,0.9276,1.2437,0.0000,0.7852
-aps,0.9000,1972,76400,0.9005,2.5999,0.0000,0.3933
-aps,0.9000,1973,32143,0.9419,1.9531,0.0000,0.6491
-aps,0.9000,1974,17413,0.9622,1.3606,0.0000,0.8223
-aps,0.9000,1975,5469,0.9512,1.5189,0.0000,0.7378
-aps,0.9500,1972,76400,0.9508,3.3210,0.0000,0.1928
-aps,0.9500,1973,32143,0.9712,2.6110,0.0000,0.3071
-aps,0.9500,1974,17413,0.9816,1.9886,0.0000,0.4067
-aps,0.9500,1975,5469,0.9543,1.9397,0.0000,0.6096
+split,score,thresholds,confidence,year,n,coverage,mean_set_size,empty_share,singleton_share
+time (1971 -> 1972+),lac,one for all classes,0.8000,1972,76400,0.7344,0.8510,0.1490,0.8510
+time (1971 -> 1972+),lac,one for all classes,0.8000,1973,32143,0.8371,0.9272,0.0728,0.9272
+time (1971 -> 1972+),lac,one for all classes,0.8000,1974,17413,0.9368,0.9855,0.0145,0.9855
+time (1971 -> 1972+),lac,one for all classes,0.8000,1975,5469,0.8932,0.9691,0.0309,0.9691
+time (1971 -> 1972+),lac,one for all classes,0.9000,1972,76400,0.8383,1.1546,0.0023,0.8429
+time (1971 -> 1972+),lac,one for all classes,0.9000,1973,32143,0.8912,1.1015,0.0016,0.8971
+time (1971 -> 1972+),lac,one for all classes,0.9000,1974,17413,0.9576,1.0755,0.0000,0.9250
+time (1971 -> 1972+),lac,one for all classes,0.9000,1975,5469,0.9283,1.0943,0.0004,0.9071
+time (1971 -> 1972+),lac,one for all classes,0.9500,1972,76400,0.8935,1.4442,0.0000,0.6771
+time (1971 -> 1972+),lac,one for all classes,0.9500,1973,32143,0.9286,1.2964,0.0000,0.7789
+time (1971 -> 1972+),lac,one for all classes,0.9500,1974,17413,0.9718,1.1856,0.0000,0.8418
+time (1971 -> 1972+),lac,one for all classes,0.9500,1975,5469,0.9570,1.2154,0.0000,0.8186
+time (1971 -> 1972+),aps,one for all classes,0.8000,1972,76400,0.9033,1.5267,0.0000,0.6496
+time (1971 -> 1972+),aps,one for all classes,0.8000,1973,32143,0.9339,1.3263,0.0000,0.7738
+time (1971 -> 1972+),aps,one for all classes,0.8000,1974,17413,0.9671,1.1582,0.0000,0.8529
+time (1971 -> 1972+),aps,one for all classes,0.8000,1975,5469,0.9530,1.1955,0.0000,0.8259
+time (1971 -> 1972+),aps,one for all classes,0.9000,1972,76400,0.9415,1.8803,0.0000,0.5607
+time (1971 -> 1972+),aps,one for all classes,0.9000,1973,32143,0.9615,1.5282,0.0000,0.7099
+time (1971 -> 1972+),aps,one for all classes,0.9000,1974,17413,0.9761,1.2721,0.0000,0.7940
+time (1971 -> 1972+),aps,one for all classes,0.9000,1975,5469,0.9678,1.3156,0.0000,0.7824
+time (1971 -> 1972+),aps,one for all classes,0.9500,1972,76400,0.9644,2.2140,0.0000,0.5150
+time (1971 -> 1972+),aps,one for all classes,0.9500,1973,32143,0.9762,1.7307,0.0000,0.6663
+time (1971 -> 1972+),aps,one for all classes,0.9500,1974,17413,0.9837,1.3807,0.0000,0.7656
+time (1971 -> 1972+),aps,one for all classes,0.9500,1975,5469,0.9821,1.4032,0.0000,0.7568
+time (1971 -> 1972+),lac,one per class,0.8000,1972,76400,0.6809,1.2246,0.0733,0.6704
+time (1971 -> 1972+),lac,one per class,0.8000,1973,32143,0.7109,1.0797,0.0977,0.7543
+time (1971 -> 1972+),lac,one per class,0.8000,1974,17413,0.8071,1.0447,0.0693,0.8308
+time (1971 -> 1972+),lac,one per class,0.8000,1975,5469,0.8016,1.0936,0.0475,0.8374
+time (1971 -> 1972+),lac,one per class,0.9000,1972,76400,0.8001,1.7791,0.0132,0.5405
+time (1971 -> 1972+),lac,one per class,0.9000,1973,32143,0.7940,1.4630,0.0301,0.6848
+time (1971 -> 1972+),lac,one per class,0.9000,1974,17413,0.8785,1.3093,0.0238,0.7860
+time (1971 -> 1972+),lac,one per class,0.9000,1975,5469,0.8630,1.3624,0.0093,0.7729
+time (1971 -> 1972+),lac,one per class,0.9500,1972,76400,0.8767,2.5971,0.0000,0.3051
+time (1971 -> 1972+),lac,one per class,0.9500,1973,32143,0.8603,2.0207,0.0004,0.4580
+time (1971 -> 1972+),lac,one per class,0.9500,1974,17413,0.9097,1.6143,0.0000,0.6350
+time (1971 -> 1972+),lac,one per class,0.9500,1975,5469,0.9022,1.6743,0.0000,0.5959
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.8000,1972,76400,0.7608,0.9250,0.0935,0.8879
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.8000,1973,32143,0.8629,1.0005,0.0257,0.9481
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.8000,1974,17413,0.8315,0.8433,0.1567,0.8433
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.8000,1975,5469,0.7877,0.7998,0.2002,0.7998
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,1972,76400,0.8675,1.2945,0.0002,0.7560
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,1973,32143,0.9308,1.3125,0.0000,0.7730
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,1974,17413,0.9364,1.0045,0.0199,0.9561
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,1975,5469,0.8616,0.9139,0.0861,0.9139
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9500,1972,76400,0.9227,1.6891,0.0000,0.6088
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9500,1973,32143,0.9670,1.5849,0.0000,0.6885
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9500,1974,17413,0.9681,1.1545,0.0000,0.8665
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9500,1975,5469,0.9150,1.0314,0.0026,0.9634
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.8000,1972,76400,0.7409,1.6113,0.0553,0.5782
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.8000,1973,32143,0.7812,1.3752,0.0645,0.7152
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.8000,1974,17413,0.8495,1.1155,0.0632,0.8134
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.8000,1975,5469,0.7842,0.9786,0.1135,0.8005
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,1972,76400,0.8514,2.2558,0.0064,0.5195
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,1973,32143,0.8696,1.8208,0.0036,0.6921
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,1974,17413,0.9202,1.3409,0.0026,0.8016
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,1975,5469,0.8903,1.2019,0.0218,0.8267
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9500,1972,76400,0.9246,2.9137,0.0000,0.4484
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9500,1973,32143,0.9187,2.3710,0.0002,0.5647
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9500,1974,17413,0.9557,1.5484,0.0000,0.7367
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9500,1975,5469,0.9402,1.3778,0.0000,0.7959

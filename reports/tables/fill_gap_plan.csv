@@ -1,18 +1,18 @@
-gap,level,year,month,TGTCOUNTRY,deficit,n
-1965-07 (all countries),month,1965,7,,11348.0000,11348
-1965-08 (all countries),month,1965,8,,22696.0000,22696
-1965-09 (all countries),month,1965,9,,22876.0000,22876
-1967-11 (all countries),month,1967,11,LAOS,8705.1499,8705
-1967-11 (all countries),month,1967,11,NORTH VIETNAM,15116.9486,15117
-1967-11 (all countries),month,1967,11,SOUTH VIETNAM,25140.0016,25140
-1967-11 (all countries),month,1967,11,THAILAND,62.8999,63
-1969-03 (all countries),month,1969,3,LAOS,14723.2925,14723
-1969-03 (all countries),month,1969,3,NORTH VIETNAM,1232.2140,1232
-1969-03 (all countries),month,1969,3,SOUTH VIETNAM,19253.6217,19254
-1969-03 (all countries),month,1969,3,THAILAND,17.7616,18
-1969-03 (all countries),month,1969,3,WESTPAC WATERS,1.1101,1
-1965-10 LAOS,month_country,1965,10,LAOS,5001.0000,5001
-1966-08 LAOS,month_country,1966,8,LAOS,3232.0000,3232
-1969-12 NORTH VIETNAM,month_country,1969,12,NORTH VIETNAM,1255.0000,1255
-1971-08 NORTH VIETNAM,month_country,1971,8,NORTH VIETNAM,630.0000,630
-1972-03 NORTH VIETNAM,month_country,1972,3,NORTH VIETNAM,1485.0000,1485
+gap,level,year,month,TGTCOUNTRY,deficit,cause,n
+1967-11 (all countries),month,1967,11,LAOS,9514.2768,documented_loss,9514
+1967-11 (all countries),month,1967,11,NORTH VIETNAM,15862.8032,documented_loss,15863
+1967-11 (all countries),month,1967,11,SOUTH VIETNAM,24729.6286,documented_loss,24730
+1967-11 (all countries),month,1967,11,THAILAND,61.2914,documented_loss,61
+1969-03 (all countries),month,1969,3,LAOS,15389.4217,statistical,15389
+1969-03 (all countries),month,1969,3,NORTH VIETNAM,1292.8515,statistical,1293
+1969-03 (all countries),month,1969,3,SOUTH VIETNAM,19125.1167,statistical,19125
+1969-03 (all countries),month,1969,3,THAILAND,17.5153,statistical,18
+1969-03 (all countries),month,1969,3,WESTPAC WATERS,1.0947,statistical,1
+1965-10 LAOS,month_country,1965,10,LAOS,5133.0000,statistical,5133
+1966-08 LAOS,month_country,1966,8,LAOS,3814.0000,statistical,3814
+1966-09 LAOS,month_country,1966,9,LAOS,3425.0000,statistical,3425
+1968-11 NORTH VIETNAM,month_country,1968,11,NORTH VIETNAM,8888.0000,statistical,8888
+1969-11 NORTH VIETNAM,month_country,1969,11,NORTH VIETNAM,1226.0000,statistical,1226
+1969-12 NORTH VIETNAM,month_country,1969,12,NORTH VIETNAM,1334.0000,statistical,1334
+1971-08 NORTH VIETNAM,month_country,1971,8,NORTH VIETNAM,714.0000,statistical,714
+1972-03 NORTH VIETNAM,month_country,1972,3,NORTH VIETNAM,2610.0000,statistical,2610

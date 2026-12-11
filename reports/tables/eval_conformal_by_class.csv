@@ -1,21 +1,51 @@
-score,confidence,class,n,coverage,mean_set_size,empty_share,singleton_share
-lac,0.9000,CLUSTER,7003,0.6165,3.3009,0.0000,0.0561
-lac,0.9000,GP_BOMB,38450,0.9996,2.0419,0.0000,0.4159
-lac,0.9000,GUIDED_BOMB,265,0.0038,3.5811,0.0000,0.0642
-lac,0.9000,GUN,4642,0.4496,1.8548,0.0000,0.5390
-lac,0.9000,INCENDIARY,2837,0.3613,2.3863,0.0000,0.2986
-lac,0.9000,MINE,109,0.0000,3.0734,0.0000,0.1009
-lac,0.9000,MISSILE,8147,0.9605,3.5265,0.0000,0.0005
-lac,0.9000,NON_ORDNANCE,62703,0.9809,1.1562,0.0000,0.8707
-lac,0.9000,OTHER_BOMB,519,0.0000,3.6262,0.0000,0.0039
-lac,0.9000,ROCKET,6750,0.2209,2.8144,0.0000,0.2687
-aps,0.9000,CLUSTER,7003,0.7754,4.1085,0.0000,0.0211
-aps,0.9000,GP_BOMB,38450,0.9997,2.5589,0.0000,0.3322
-aps,0.9000,GUIDED_BOMB,265,0.0038,4.1472,0.0000,0.0226
-aps,0.9000,GUN,4642,0.6060,2.4466,0.0000,0.4257
-aps,0.9000,INCENDIARY,2837,0.8685,3.4424,0.0000,0.0004
-aps,0.9000,MINE,109,0.0000,4.3303,0.0000,0.0183
-aps,0.9000,MISSILE,8147,0.9937,4.5327,0.0000,0.0001
-aps,0.9000,NON_ORDNANCE,62703,0.9835,1.2893,0.0000,0.8424
-aps,0.9000,OTHER_BOMB,519,0.0000,4.2428,0.0000,0.0000
-aps,0.9000,ROCKET,6750,0.3139,3.4941,0.0000,0.2277
+split,score,thresholds,confidence,class,n,coverage,mean_set_size,empty_share,singleton_share
+time (1971 -> 1972+),lac,one for all classes,0.9000,CLUSTER,7003,0.3017,1.3728,0.0100,0.6192
+time (1971 -> 1972+),lac,one for all classes,0.9000,GP_BOMB,38450,0.9224,1.1323,0.0016,0.8660
+time (1971 -> 1972+),lac,one for all classes,0.9000,GUIDED_BOMB,265,0.0038,1.4340,0.0151,0.5358
+time (1971 -> 1972+),lac,one for all classes,0.9000,GUN,4642,0.7014,1.3445,0.0004,0.6635
+time (1971 -> 1972+),lac,one for all classes,0.9000,INCENDIARY,2837,0.5731,1.5753,0.0039,0.4202
+time (1971 -> 1972+),lac,one for all classes,0.9000,MINE,109,0.0092,1.2202,0.0092,0.7706
+time (1971 -> 1972+),lac,one for all classes,0.9000,MISSILE,8147,0.8602,1.1915,0.0056,0.7982
+time (1971 -> 1972+),lac,one for all classes,0.9000,NON_ORDNANCE,62703,0.9801,1.0342,0.0000,0.9659
+time (1971 -> 1972+),lac,one for all classes,0.9000,OTHER_BOMB,519,0.0231,1.3160,0.0250,0.6416
+time (1971 -> 1972+),lac,one for all classes,0.9000,ROCKET,6750,0.5199,1.2920,0.0024,0.7065
+time (1971 -> 1972+),aps,one for all classes,0.9000,CLUSTER,7003,0.7577,3.2440,0.0000,0.0397
+time (1971 -> 1972+),aps,one for all classes,0.9000,GP_BOMB,38450,0.9905,1.8209,0.0000,0.5614
+time (1971 -> 1972+),aps,one for all classes,0.9000,GUIDED_BOMB,265,0.0075,3.3245,0.0000,0.0151
+time (1971 -> 1972+),aps,one for all classes,0.9000,GUN,4642,0.9390,2.1389,0.0000,0.3126
+time (1971 -> 1972+),aps,one for all classes,0.9000,INCENDIARY,2837,0.8421,2.9662,0.0000,0.0085
+time (1971 -> 1972+),aps,one for all classes,0.9000,MINE,109,0.0183,2.4954,0.0000,0.1743
+time (1971 -> 1972+),aps,one for all classes,0.9000,MISSILE,8147,0.9677,2.6919,0.0000,0.2635
+time (1971 -> 1972+),aps,one for all classes,0.9000,NON_ORDNANCE,62703,0.9849,1.1010,0.0000,0.9158
+time (1971 -> 1972+),aps,one for all classes,0.9000,OTHER_BOMB,519,0.1214,3.1830,0.0000,0.0116
+time (1971 -> 1972+),aps,one for all classes,0.9000,ROCKET,6750,0.7825,2.5584,0.0000,0.1227
+time (1971 -> 1972+),lac,one per class,0.9000,CLUSTER,7003,0.5730,2.9182,0.0003,0.0814
+time (1971 -> 1972+),lac,one per class,0.9000,GP_BOMB,38450,0.8521,1.7860,0.0013,0.5675
+time (1971 -> 1972+),lac,one per class,0.9000,GUIDED_BOMB,265,0.9434,2.9547,0.0000,0.0377
+time (1971 -> 1972+),lac,one per class,0.9000,GUN,4642,0.9296,2.0926,0.0032,0.3507
+time (1971 -> 1972+),lac,one per class,0.9000,INCENDIARY,2837,0.8368,2.8410,0.0000,0.0483
+time (1971 -> 1972+),lac,one per class,0.9000,MINE,109,0.0092,2.0275,0.0000,0.3028
+time (1971 -> 1972+),lac,one per class,0.9000,MISSILE,8147,0.6680,2.5959,0.0000,0.0083
+time (1971 -> 1972+),lac,one per class,0.9000,NON_ORDNANCE,62703,0.8438,1.0415,0.0372,0.8989
+time (1971 -> 1972+),lac,one per class,0.9000,OTHER_BOMB,519,0.4971,3.0501,0.0000,0.0135
+time (1971 -> 1972+),lac,one per class,0.9000,ROCKET,6750,0.6434,2.5593,0.0064,0.0862
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,CLUSTER,7003,0.4330,1.9035,0.0041,0.3608
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,GP_BOMB,38450,0.9424,1.2703,0.0131,0.7679
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,GUIDED_BOMB,265,0.0038,2.1547,0.0000,0.2453
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,GUN,4642,0.7949,1.5877,0.0112,0.5114
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,INCENDIARY,2837,0.6507,1.8414,0.0021,0.2316
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,MINE,109,0.0092,1.5413,0.0000,0.5596
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,MISSILE,8147,0.8946,1.3874,0.0018,0.6899
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,NON_ORDNANCE,62703,0.9798,1.0457,0.0025,0.9515
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,OTHER_BOMB,519,0.0674,1.6667,0.0116,0.4952
+"time, recalibrated monthly on the 12 months before",lac,one for all classes,0.9000,ROCKET,6750,0.5406,1.5305,0.0092,0.5191
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,CLUSTER,7003,0.8265,4.0027,0.0003,0.0417
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,GP_BOMB,38450,0.8754,2.2705,0.0009,0.5360
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,GUIDED_BOMB,265,0.9358,4.0981,0.0000,0.0075
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,GUN,4642,0.9147,2.6316,0.0026,0.2770
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,INCENDIARY,2837,0.8826,3.7307,0.0000,0.0134
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,MINE,109,0.7248,3.0734,0.0000,0.0275
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,MISSILE,8147,0.7311,3.6652,0.0004,0.0026
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,NON_ORDNANCE,62703,0.8884,1.0894,0.0113,0.9173
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,OTHER_BOMB,519,0.7553,3.7341,0.0000,0.0231
+"time, recalibrated monthly on the 12 months before",lac,one per class,0.9000,ROCKET,6750,0.7867,3.1305,0.0013,0.0936

@@ -1,9 +1,103 @@
 {
   "imputation": {
     "status": "done",
+    "draws": 10,
+    "country_test": "applied",
     "figure": "figures/eval_imputation.png",
-    "seconds": 404.9,
-    "cached": true
+    "seconds": 306.2
+  },
+  "gap_backtest": {
+    "status": "done",
+    "summary": [
+      {
+        "method": "generator",
+        "months": 4,
+        "tvd_TGTCOUNTRY": 0.14589390429747032,
+        "tvd_TGTTYPE": 0.13932151275017773,
+        "tvd_AIRCRAFT_ROOT": 0.15620641445697445,
+        "tvd_MILSERVICE": 0.07786031824646955,
+        "tvd_SOURCERECORD": 0.03665039876054049,
+        "tvd_WEAPONTYPECLASS": 0.16507047267093367,
+        "tvd_WEAPONTYPE": 0.20372747383927656,
+        "tvd_PERIODOFDAY": 0.07785466956212536,
+        "tvd_MFUNC_DESC": 0.18725005714721119,
+        "tvd_NUMWEAPONSDELIVERED": 0.06721306131260793,
+        "tvd_WEAPONTYPEWEIGHT": 0.143024155491212,
+        "tvd_mean": 0.12727931259409084,
+        "cell_correlation": 0.8449884226280708,
+        "share_in_real_cells": 0.9655278543604701,
+        "valid_coord_share": 0.8426729338108301,
+        "tons_per_record": 0.6769745398227167
+      },
+      {
+        "method": "adjacent_months",
+        "months": 4,
+        "tvd_TGTCOUNTRY": 0.04416404551457888,
+        "tvd_TGTTYPE": 0.07386590216397441,
+        "tvd_AIRCRAFT_ROOT": 0.06133923981509701,
+        "tvd_MILSERVICE": 0.029794733567001932,
+        "tvd_SOURCERECORD": 0.004863220054861303,
+        "tvd_WEAPONTYPECLASS": 0.119941777151275,
+        "tvd_WEAPONTYPE": 0.13564776998882452,
+        "tvd_PERIODOFDAY": 0.022249751092146705,
+        "tvd_MFUNC_DESC": 0.08566034110535407,
+        "tvd_NUMWEAPONSDELIVERED": 0.08454916438077821,
+        "tvd_WEAPONTYPEWEIGHT": 0.1085350756883064,
+        "tvd_mean": 0.07005554732019986,
+        "cell_correlation": 0.9438515008600119,
+        "share_in_real_cells": 0.9930550010655842,
+        "valid_coord_share": 0.7621178540587219,
+        "tons_per_record": 1.2980328971197808
+      },
+      {
+        "method": "split_half",
+        "months": 4,
+        "tvd_TGTCOUNTRY": 0.0030811807883775375,
+        "tvd_TGTTYPE": 0.01615702275728945,
+        "tvd_AIRCRAFT_ROOT": 0.021555749009448354,
+        "tvd_MILSERVICE": 0.00600404856243017,
+        "tvd_SOURCERECORD": 0.001625199380270253,
+        "tvd_WEAPONTYPECLASS": 0.007263419435131561,
+        "tvd_WEAPONTYPE": 0.015395381235395715,
+        "tvd_PERIODOFDAY": 0.005400520674591074,
+        "tvd_MFUNC_DESC": 0.019216332672965575,
+        "tvd_NUMWEAPONSDELIVERED": 0.008868204561617389,
+        "tvd_WEAPONTYPEWEIGHT": 0.004757637407294544,
+        "tvd_mean": 0.00993860877134651,
+        "cell_correlation": 0.9969256799616389,
+        "share_in_real_cells": 0.9981712421017815,
+        "valid_coord_share": 0.7713858262216804,
+        "tons_per_record": 1.2175001724931425
+      },
+      {
+        "method": "real (reference)",
+        "months": 4,
+        "tvd_TGTCOUNTRY": null,
+        "tvd_TGTTYPE": null,
+        "tvd_AIRCRAFT_ROOT": null,
+        "tvd_MILSERVICE": null,
+        "tvd_SOURCERECORD": null,
+        "tvd_WEAPONTYPECLASS": null,
+        "tvd_WEAPONTYPE": null,
+        "tvd_PERIODOFDAY": null,
+        "tvd_MFUNC_DESC": null,
+        "tvd_NUMWEAPONSDELIVERED": null,
+        "tvd_WEAPONTYPEWEIGHT": null,
+        "tvd_mean": null,
+        "cell_correlation": null,
+        "share_in_real_cells": null,
+        "valid_coord_share": 0.7744465317992482,
+        "tons_per_record": 1.222872828849817
+      }
+    ],
+    "months": [
+      "1966-09",
+      "1968-09",
+      "1970-09",
+      "1972-09"
+    ],
+    "real_gaps_flagged": 19,
+    "seconds": 132.2
   },
   "conformal": {
     "status": "done",
@@ -13,34 +107,48 @@
       "random_halves": [
         99998,
         99999
-      ]
+      ],
+      "recalibrated_monthly": 131425
     },
-    "test_macro_f1": 0.26979599677541977,
+    "classes_with_own_threshold": [
+      "CLUSTER",
+      "GP_BOMB",
+      "GUIDED_BOMB",
+      "GUN",
+      "INCENDIARY",
+      "MISSILE",
+      "NON_ORDNANCE",
+      "OTHER_BOMB",
+      "ROCKET"
+    ],
+    "classes_on_common_threshold": [
+      "MINE"
+    ],
+    "test_macro_f1": 0.41307336941607853,
     "figure": "figures/eval_conformal_coverage.png",
-    "seconds": 19.6,
-    "cached": true
+    "seconds": 63.0
   },
   "spatial_cv": {
     "status": "done",
     "summary": [
       {
         "scheme": "random K-fold",
-        "macro_f1_mean": 0.353108282191663,
-        "macro_f1_sd": 0.008176011947693082,
-        "accuracy_mean": 0.5346867343367168
+        "macro_f1_mean": 0.549885757375724,
+        "macro_f1_sd": 0.019040961149856733,
+        "accuracy_mean": 0.7168458422921147
       },
       {
         "scheme": "spatial blocks (1 deg)",
-        "macro_f1_mean": 0.3050063067951171,
-        "macro_f1_sd": 0.02940080212677283,
-        "accuracy_mean": 0.5301265063253162
+        "macro_f1_mean": 0.4944744220505621,
+        "macro_f1_sd": 0.019462950297030858,
+        "accuracy_mean": 0.7064753237661884
       }
     ],
     "rows": 99995,
     "blocks": 127,
     "params_from": "thor ml (tuned)",
     "figure": "figures/eval_spatial_cv.png",
-    "seconds": 261.5
+    "seconds": 132.8
   },
   "sdmetrics": {
     "status": "done",
@@ -49,20 +157,20 @@
       "holdout": 20000,
       "synthetic": 20000
     },
-    "quality_score": 0.8668745788975396,
+    "quality_score": 0.893588876263152,
     "quality_properties": {
-      "Column Shapes": 0.9534626193335408,
-      "Column Pair Trends": 0.7802865384615385
+      "Column Shapes": 0.9449460858596372,
+      "Column Pair Trends": 0.8422316666666667
     },
-    "diagnostic_score": 0.9998539053079584,
+    "pair_trends_shared_bins": 0.891765,
+    "quality_score_shared_bins": 0.9183555429298187,
+    "pairs_rebinned": 4,
+    "diagnostic_score": 0.9998167242260501,
     "diagnostic_properties": {
-      "Data Validity": 0.9997078106159167,
+      "Data Validity": 0.9996334484521002,
       "Data Structure": 1.0,
       "Constraint Validity": null
     },
-    "pair_trends_shared_bins": 0.8974307692307693,
-    "quality_score_shared_bins": 0.9254466942821551,
-    "pairs_rebinned": 6,
     "privacy": {
       "subsample": 2000,
       "reference_rows": 5000,
@@ -74,27 +182,32 @@
       "sensitive": [
         "TGTCOUNTRY"
       ],
-      "dcr_baseline_protection": 0.3562845718701041,
-      "dcr_overfitting_protection": 0.994,
-      "new_row_synthesis": 0.9995,
-      "disclosure_protection": 0.6244265975469214
+      "dcr_baseline_protection": 0.3336610697091062,
+      "dcr_overfitting_protection": 0.99,
+      "new_row_synthesis": 1.0,
+      "disclosure_protection": 0.5876937209780619
     },
-    "seconds": 122.8,
-    "cached": true
+    "seconds": 56.3
+  },
+  "baselines": {
+    "status": "done",
+    "rows": 50000,
+    "seconds": 490.4
   },
   "conformance": {
     "status": "done",
     "rows": {
-      "real": 159998,
-      "synthetic": 159998
+      "real": 159997,
+      "synthetic": 159997
     },
     "worse_checks": [
-      "consistency.fd.WEAPONTYPE->WEAPONTYPEWEIGHT",
-      "consistency.fd.WEAPONTYPE->WEAPONTYPECLASS",
       "consistency.country_vs_coordinates"
     ],
-    "seconds": 6.9,
-    "cached": true
+    "tons_per_record": {
+      "real": 1.3218,
+      "synthetic": 0.8029
+    },
+    "seconds": 7.1
   },
   "integrity": {
     "status": "done",
@@ -105,18 +218,19 @@
       "augmented_adds_up": true,
       "total_adds_up": true,
       "record_ids_unique": true,
-      "synthetic_rows_fully_flagged": true
+      "synthetic_rows_fully_flagged": true,
+      "draw_columns_on_imputed_copies_only": true,
+      "derived_columns_follow_their_source": true
     },
     "rows": {
       "original": 4670420,
       "real_in_filled": 4670420,
-      "augmented": 4823196,
-      "total": 4943189,
-      "synthetic_impute": 99993,
-      "synthetic_rebalance": 20000,
-      "synthetic_temporal_gap": 152776
+      "augmented": 4783558,
+      "total": 4899502,
+      "synthetic_impute": 95944,
+      "synthetic_temporal_gap": 113138,
+      "synthetic_rebalance": 20000
     },
-    "seconds": 1.9,
-    "cached": true
+    "seconds": 1.2
   }
 }

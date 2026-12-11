@@ -1,19 +1,19 @@
 check,title,real_status,real_share,synthetic_status,synthetic_share,synthetic_observed
-validity.date_range,Mission dates inside the conflict window,pass,0.0000,pass,0.0000,1965-04-01 .. 1975-12-26
+validity.date_range,Mission dates inside the conflict window,pass,0.0000,pass,0.0000,1965-05-20 .. 1975-12-23
 validity.quarantined_dates,Rows quarantined at ingest because the date could not be parsed,info,0.0000,info,0.0000,2 rows
 validity.coords_physical,"Coordinates are physically possible (|lat| <= 90, |lon| <= 180)",pass,0.0000,pass,0.0000,0 impossible
-validity.coords_in_bbox,Recorded coordinates fall inside the theatre box (and are not 0/0),pass,0.0001,pass,0.0004,0.04% outside (0 at 0/0)
-validity.coord_precision,Valid coordinates given to at most one decimal (~11 km),pass,0.0071,pass,0.0000,<0.01%
-validity.range.NUMWEAPONSDELIVERED,NUMWEAPONSDELIVERED within the plausible range,warn,0.0003,warn,0.0007,"105 outside (max 9,877)"
+validity.coords_in_bbox,Recorded coordinates fall inside the theatre box (and are not 0/0),pass,0.0000,pass,0.0009,0.09% outside (0 at 0/0)
+validity.coord_precision,Valid coordinates given to at most one decimal (~11 km),pass,0.0072,pass,0.0005,0.05%
+validity.range.NUMWEAPONSDELIVERED,NUMWEAPONSDELIVERED within the plausible range,warn,0.0006,warn,0.0004,"61 outside (max 9,999)"
 validity.range.WEAPONTYPEWEIGHT,WEAPONTYPEWEIGHT within the plausible range,pass,0.0000,pass,0.0000,"0 outside (max 3,000)"
-validity.placeholder.NUMWEAPONSDELIVERED,"NUMWEAPONSDELIVERED free of placeholder values [9999.0, 99999.0]",warn,0.0000,pass,0.0000,0 rows
+validity.placeholder.NUMWEAPONSDELIVERED,"NUMWEAPONSDELIVERED free of placeholder values [9999.0, 99999.0]",warn,0.0000,warn,0.0000,2 rows
 validity.domain.PERIODOFDAY,"PERIODOFDAY only takes the allowed codes ['D', 'N', 'M', 'E']",pass,0.0000,pass,0.0000,0 other values
-validity.domain.TGTCOUNTRY,Target country is one of the theatre countries,warn,0.0000,warn,0.0000,5 rows in 1 other values
+validity.domain.TGTCOUNTRY,Target country is one of the theatre countries,warn,0.0000,warn,0.0001,9 rows in 1 other values
 validity.phase_out_of_range,Records dated outside every configured campaign phase,info,0.0000,info,0.0000,0 rows
-validity.weapon_unclassified,Weapon types that the class rules do not recognise,pass,0.0000,pass,0.0022,0.22%
+validity.weapon_unclassified,Weapon types that the class rules do not recognise,pass,0.0000,pass,0.0000,0.00%
 consistency.partition_keys,"Partition keys (year, month) agree with the mission date",pass,0.0000,pass,0.0000,0 rows
 consistency.phase_vs_date,Campaign phase agrees with config/phases.yaml for the mission date,pass,0.0000,pass,0.0000,0 rows
 consistency.valid_coord_flag,is_valid_coord agrees with the coordinates and the theatre box,pass,0.0000,pass,0.0000,0 rows
-consistency.fd.WEAPONTYPE->WEAPONTYPEWEIGHT,Each weapon type has one unit weight,pass,0.0000,warn,0.8571,143 of 179 weapon types
-consistency.fd.WEAPONTYPE->WEAPONTYPECLASS,Each weapon type maps to one weapon class,pass,0.0000,warn,0.9693,126 of 179 weapon types
-consistency.country_vs_coordinates,Target country agrees with the country the coordinates fall in (±10 km),warn,0.0300,warn,0.1159,11.59% in another country or on the wrong side of 17°N; 2.22% at sea
+consistency.fd.WEAPONTYPE->WEAPONTYPEWEIGHT,Each weapon type has one unit weight,pass,0.0000,pass,0.0000,0 of 174 weapon types
+consistency.fd.WEAPONTYPE->WEAPONTYPECLASS,Each weapon type maps to one weapon class,pass,0.0000,pass,0.0000,0 of 174 weapon types
+consistency.country_vs_coordinates,Target country agrees with the country the coordinates fall in (±10 km),warn,0.0298,warn,0.1283,12.83% in another country or on the wrong side of 17°N; 2.36% at sea

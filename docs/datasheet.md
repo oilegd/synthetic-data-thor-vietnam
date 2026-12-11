@@ -12,11 +12,11 @@ Following *Datasheets for Datasets* (Gebru et al., Communications of the ACM 64(
 
 ## Composition
 
-- **Instances.** One row per THOR record: a mission entry of one aircraft type with one weapon type and target. 4,670,420 original records from 1965-06-01 to 1975-12-04.
-- **Synthetic rows.** 272,769 (`impute` 99,993, `rebalance` 20,000, `temporal_gap` 152,776), all with `is_synthetic = true`. Use `thor_synth.io.view(lf, 'real' | 'augmented' | 'synthetic')` to select a consistent subset; `augmented` never counts a record twice.
-- **Fields.** 94 stored columns plus the partition keys `year` and `month` (table below).
+- **Instances.** One row per THOR record: a mission entry of one aircraft type with one weapon type and target. 4,670,420 original records from 1965-06-01 to 1975-12-09.
+- **Synthetic rows.** 229,082 (`impute` 95,944, `rebalance` 20,000, `temporal_gap` 113,138), all with `is_synthetic = true`. Use `thor_synth.io.view(lf, 'real' | 'augmented' | 'synthetic')` to select a consistent subset; `augmented` never counts a record twice.
+- **Fields.** 97 stored columns plus the partition keys `year` and `month` (table below).
 - **Missing values.** 24.2% of the original records have no usable target coordinates (`is_valid_coord = false`); many other columns are sparse (`reports/data_quality.md`, completeness).
-- **Errors and noise.** The data-quality stage ran 79 checks: 2 failed, 15 warned. Exact and near duplicates were flagged, not removed (26,628 rows in duplicate groups).
+- **Errors and noise.** The data-quality stage ran 92 checks: 2 failed, 18 warned. Exact and near duplicates were flagged, not removed (26,628 rows in duplicate groups).
 - **Confidentiality.** Public historical records. No personal data; units and callsigns identify military formations.
 - **Sensitive content.** The records describe bombing of populated areas. Read them as evidence of harm, not as neutral logistics.
 
@@ -32,13 +32,14 @@ Following *Datasheets for Datasets* (Gebru et al., Communications of the ACM 64(
 - Derived columns: `RECORD_ID`, `is_valid_coord`, `campaign_phase`, `WEAPONTYPECLASS`.
 - Gap filling (`thor fill`) with a MOSTLY AI generator trained locally on a sample. Original rows are never changed. Imputed values live in synthetic copies that point to their original (`source_record_id`).
   - `missing_weapon_class`: 496,022 matching records, 49,999 imputed copies.
-  - `invalid_coords`: 950,866 matching records, 50,003 imputed copies.
-  - temporal gaps: 152,776 synthetic records.
+  - `invalid_coords`: 950,866 matching records, 45,954 imputed copies.
+  - temporal gaps: 113,138 synthetic records. Each gap carries its reason in `reports/tables/temporal_gaps.csv` (`cause`): a loss the archive documents, or a month that is only statistically short.
+  - not filled: 1965-07, 1965-08, 1965-09. These months lie before the record starts (1965-10-01), so generating records for them would extend the record, not repair it.
 - How good are the imputations? On masked real holdout values (`reports/evaluation.md`), the generator scores:
-  - `WEAPONTYPECLASS`: accuracy 0.50, TVD 0.063
-  - `LATLON`: median error 153 km (p90 541 km)
-  - `TGTTYPE`: accuracy 0.29, TVD 0.070
-  - `MFUNC_DESC`: accuracy 0.58, TVD 0.038
+  - `LATLON`: median error 162 km (p90 561 km) (masked rows resemble the imputed records)
+  - `MFUNC_DESC`: accuracy 0.56, TVD 0.049
+  - `TGTTYPE`: accuracy 0.28, TVD 0.084
+  - `WEAPONTYPECLASS`: accuracy 0.52, TVD 0.026 (masked rows resemble the imputed records)
 
 ## Uses
 
@@ -51,12 +52,12 @@ Following *Datasheets for Datasets* (Gebru et al., Communications of the ACM 64(
 - Not published: every output is rebuilt locally from the raw CSV of data.mil (`make all`).
 - **Licence.** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for this dataset: the cleaning, derived columns, quality flags, synthetic rows and documentation.
 - **Source records.** THOR is a US Government work (17 U.S.C. § 105), in the public domain in the United States; the licence adds no restriction to the original records.
-- **Credit.** USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; and this dataset (Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0).
+- **Credit.** USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; and this dataset (Dataset version 1.1.0, built with thor-vietnam-synth 0.1.0).
 - **Code.** The `thor-vietnam-synth` pipeline that builds it is MIT-licensed.
 
 ## Maintenance
 
-- **Version.** Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0.
+- **Version.** Dataset version 1.1.0, built with thor-vietnam-synth 0.1.0.
 - Rebuilt by the pipeline; each stage records a hash of the config it used (`data/processed/_stages/`). Errors in the source should be reported to the publisher; errors in the processing as issues on this repository.
 
 ## Fields
@@ -159,4 +160,7 @@ THOR source columns keep the names and values of the `THOR_Vietnam_7_31_2013` ex
 | `filled_columns` | String | comma-separated columns whose values came from the generator |
 | `source_record_id` | Int64 | for imputed copies: RECORD_ID of the original record that was copied |
 | `has_imputed_version` | Boolean | true for original records that have an imputed synthetic copy |
+| `impute_draws` | Int16 | imputed copies: how many generations of the record the two columns below compare |
+| `impute_agreement` | Float32 | imputed copies: share of the other generations with the same imputed categorical values as the stored one (1 = the generator always gave this value) |
+| `impute_spread_km` | Float32 | imputed copies with a generated coordinate: median distance (km) from the stored coordinate to those of the other generations |
 | `year`, `month` | partition keys | Hive partition keys, from MSNDATE |

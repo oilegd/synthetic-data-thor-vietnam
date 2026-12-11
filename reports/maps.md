@@ -16,3 +16,5 @@ GeoParquet (GeoArrow encoding) with every valid target point: `../data/processed
 
 ![phases](figures/density_by_phase.png)
 
+![compare](figures/density_real_vs_synthetic.png)
+

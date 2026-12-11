@@ -22,7 +22,7 @@ configs:
 
 > **Not for operational use.** Not for unexploded-ordnance (UXO) clearance, demining, or any real-world targeting or safety decision. Data: USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil.
 
-4,670,420 original THOR Vietnam records (1965-06-01 to 1975-12-04), cleaned and typed, plus 272,769 synthetic rows that are flagged on every row (`is_synthetic`, `fill_mode`, `filled_columns`). Original rows are never modified. Built with the open-source `thor-vietnam-synth` pipeline; the synthetic rows come from a MOSTLY AI generator trained locally (no data left the machine).
+4,670,420 original THOR Vietnam records (1965-06-01 to 1975-12-09), cleaned and typed, plus 229,082 synthetic rows that are flagged on every row (`is_synthetic`, `fill_mode`, `filled_columns`). Original rows are never modified. Built with the open-source `thor-vietnam-synth` pipeline; the synthetic rows come from a MOSTLY AI generator trained locally (no data left the machine).
 
 ## Loading
 
@@ -43,10 +43,10 @@ augmented = lf.filter(
 | subset | rows |
 |---|---:|
 | original records | 4,670,420 |
-| synthetic, `impute` | 99,993 |
+| synthetic, `impute` | 95,944 |
 | synthetic, `rebalance` | 20,000 |
-| synthetic, `temporal_gap` | 152,776 |
-| total | 4,943,189 |
+| synthetic, `temporal_gap` | 113,138 |
+| total | 4,899,502 |
 
 `impute` rows are copies of an original record with the missing values generated (`source_record_id` points to it, and the original has `has_imputed_version = true`). `temporal_gap` rows fill months the source systems under-recorded. `rebalance` rows exist for machine-learning experiments only. Leave them out of any statistic.
 
@@ -154,10 +154,13 @@ THOR source columns keep the names and values of the `THOR_Vietnam_7_31_2013` ex
 | `filled_columns` | String | comma-separated columns whose values came from the generator |
 | `source_record_id` | Int64 | for imputed copies: RECORD_ID of the original record that was copied |
 | `has_imputed_version` | Boolean | true for original records that have an imputed synthetic copy |
+| `impute_draws` | Int16 | imputed copies: how many generations of the record the two columns below compare |
+| `impute_agreement` | Float32 | imputed copies: share of the other generations with the same imputed categorical values as the stored one (1 = the generator always gave this value) |
+| `impute_spread_km` | Float32 | imputed copies with a generated coordinate: median distance (km) from the stored coordinate to those of the other generations |
 
 ## Licence and citation
 
 - **Licence.** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for this dataset: the cleaning, derived columns, quality flags, synthetic rows and documentation.
 - **Source records.** THOR is a US Government work (17 U.S.C. § 105), in the public domain in the United States; the licence adds no restriction to the original records.
-- **Credit.** USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; and this dataset (Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0).
+- **Credit.** USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; and this dataset (Dataset version 1.1.0, built with thor-vietnam-synth 0.1.0).
 - **Code.** The `thor-vietnam-synth` pipeline that builds it is MIT-licensed.

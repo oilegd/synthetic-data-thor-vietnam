@@ -1,0 +1,5 @@
+source,records,with_load_weight,ending_in_zero,with_count_and_unit_weight,ratio_p10,ratio_median,ratio_p90,share_ending_in_zero
+CACTA6669,2291386,0,0,0,,,,
+SEADAB,1868292,709382,709374,247296,8.8000,10.6200,12.6023,1.0000
+CACTA6570,427248,0,0,0,,,,
+SACCOACT,83494,0,0,0,,,,

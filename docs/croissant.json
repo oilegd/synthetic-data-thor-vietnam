@@ -48,10 +48,10 @@
   },
   "@type": "sc:Dataset",
   "name": "thor-vietnam-filled",
-  "description": "THOR Vietnam: cleaned, quality-checked records with flagged gap filling. 4,670,420 original records from the USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil (1965-06-01 to 1975-12-04), cleaned and typed, with 272,769 flagged synthetic rows (impute 99,993, rebalance 20,000, temporal_gap 152,776) made locally with the MOSTLY AI SDK. Original rows are never modified. Not for unexploded-ordnance (UXO) clearance, demining, or any real-world targeting or safety decision.",
+  "description": "THOR Vietnam: cleaned, quality-checked records with flagged gap filling. 4,670,420 original records from the USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil (1965-06-01 to 1975-12-09), cleaned and typed, with 229,082 flagged synthetic rows (impute 95,944, rebalance 20,000, temporal_gap 113,138) made locally with the MOSTLY AI SDK. Original rows are never modified. Not for unexploded-ordnance (UXO) clearance, demining, or any real-world targeting or safety decision.",
   "conformsTo": "http://mlcommons.org/croissant/1.0",
-  "citeAs": "USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; THOR_Vietnam_7_31_2013 export. Dataset version 1.0.0, built with thor-vietnam-synth 0.1.0.",
-  "datePublished": "2026-12-04",
+  "citeAs": "USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; THOR_Vietnam_7_31_2013 export. Dataset version 1.1.0, built with thor-vietnam-synth 0.1.0.",
+  "datePublished": "2026-12-12",
   "inLanguage": "en",
   "keywords": [
     "Vietnam War",
@@ -85,7 +85,7 @@
   ],
   "rai:personalSensitiveInformation": "No personal data. Unit and callsign identify military formations, not individuals.",
   "url": "https://www.data.mil/",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "distribution": [
     {
       "@type": "cr:FileSet",
@@ -1510,6 +1510,51 @@
             },
             "extract": {
               "column": "has_imputed_version"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/impute_draws",
+          "name": "impute_draws",
+          "description": "imputed copies: how many generations of the record the two columns below compare",
+          "dataType": "sc:Integer",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "impute_draws"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/impute_agreement",
+          "name": "impute_agreement",
+          "description": "imputed copies: share of the other generations with the same imputed categorical values as the stored one (1 = the generator always gave this value)",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "impute_agreement"
+            }
+          }
+        },
+        {
+          "@type": "cr:Field",
+          "@id": "records/impute_spread_km",
+          "name": "impute_spread_km",
+          "description": "imputed copies with a generated coordinate: median distance (km) from the stored coordinate to those of the other generations",
+          "dataType": "sc:Float",
+          "source": {
+            "fileSet": {
+              "@id": "parquet-files"
+            },
+            "extract": {
+              "column": "impute_spread_km"
             }
           }
         }
