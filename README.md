@@ -4,9 +4,9 @@ A reproducible, laptop-sized pipeline for the US Air Force **THOR** Vietnam War 
 (1965–1975, 4.67 million rows, 2.6 GB CSV). It runs in twelve stages:
 
 1. partitioned analytics that never load the full CSV into pandas;
-2. a detailed **data-quality audit** (92 checks: contracts, duplicates, coverage per source
-   system, coordinates vs country borders, load weights, published totals and counts), tested
-   by fault injection;
+2. a detailed **data-quality audit** (99 checks: contracts, duplicates, coverage per source
+   system, coordinates vs country borders, load weights, published totals and counts, the THOR
+   glossaries and a second copy of the Cambodia strikes), tested by fault injection;
 3. a LightGBM study with an honest time-based split;
 4. topological data analysis of where targets were;
 5. interactive and static maps;
@@ -65,7 +65,7 @@ This project asks three questions on a 16 GB, CPU-only laptop:
 flowchart LR
     raw["data/raw/*.csv<br/>2.6 GB, 85 columns"] --> ingest
     ingest["thor ingest<br/>sanitise, infer schema,<br/>clean, phases, gaps"] --> store[("data/processed/thor/<br/>Hive year=/month=<br/>zstd Parquet")]
-    store --> quality["thor quality<br/>92 checks, duplicate flags,<br/>data_quality.md"]
+    store --> quality["thor quality<br/>99 checks, duplicate flags,<br/>data_quality.md"]
     quality -. duplicate flags .-> flags[("data/processed/quality/<br/>duplicates.parquet")]
     store --> describe["thor describe<br/>lazy aggregates,<br/>tonnage proxy"]
     store --> ml["thor ml<br/>LightGBM, time split,<br/>Optuna, SHAP"]
@@ -114,15 +114,22 @@ uv sync                         # exact environment from uv.lock
 
 **Download the data** (not included; `data/` is git-ignored). The public copy is on Kaggle:
 [usaf/vietnam-war-bombing-operations](https://www.kaggle.com/datasets/usaf/vietnam-war-bombing-operations).
-It holds the records (`THOR_Vietnam_Bombing_Operations.csv`, 47 columns), the weapons and
-aircraft glossaries, and the 2016 draft data dictionary. data.world, the other former source,
-retired its open-data catalogue on 13 July 2026.
+It holds the records (`THOR_Vietnam_Bombing_Operations.csv`, 47 columns, 4,670,416 rows), the
+weapons and aircraft glossaries, and the 2016 draft data dictionary. data.world, the other
+former source, retired its open-data catalogue on 13 July 2026.
 
-Save the CSV and the two glossary files in `data/raw/`, and point `paths.raw_csv` at the CSV:
+One command fetches the files, with no account, and the next runs the pipeline on them:
 
 ```bash
+uv run python scripts/fetch_data.py --records   # records (1.6 GB), glossaries, Cambodia sites file
 uv run thor --set paths.raw_csv=data/raw/THOR_Vietnam_Bombing_Operations.csv all
 ```
+
+Or save the CSV and the two glossary files in `data/raw/` by hand. Without `--records` the
+script fetches only the three small reference files: the two glossaries, and Open
+Development Cambodia's list of the sites struck in Cambodia (33 MB, CC BY 3.0 IGO).
+`thor quality` uses them when they are there and reports their checks as skipped when they
+are not.
 
 **Two layouts.** The numbers in this README come from the original data.mil release,
 `THOR_Vietnam_7_31_2013.csv` (85 columns, 4,670,420 rows), which is the default
@@ -135,8 +142,8 @@ these differences with the public file:
   so the class is derived with `config/weapon_classes.yaml`);
 * it lacks, among others, the Indian-1960 coordinates and the numeric weapon code, so the
   checks that need them are reported as "skipped";
-* others report 4,670,416 rows for it, four fewer than the data.mil release, so counts will
-  differ slightly from the ones below.
+* it has 4,670,416 rows, four fewer than the data.mil release, so counts will differ
+  slightly from the ones below.
 
 Check `docs/schema.md` after `thor ingest`.
 
@@ -178,7 +185,7 @@ full file, on a laptop with 12 logical CPUs, 16 GB RAM and no GPU:
 | stage | what it does | wall-clock | peak RAM |
 | --- | --- | ---: | ---: |
 | `thor ingest` | sanitise 2.6 GB CSV, infer types, clean, benchmark engines, partition, gaps, schema.md | 1 min 12 s | 6.8 GB |
-| `thor quality` | 92 checks: pandera contract, duplicate rules and Splink, coverage, validity, consistency, load weights, published totals and counts | 37 s | 4.2 GB |
+| `thor quality` | 99 checks: pandera contract, duplicate rules and Splink, coverage, validity, consistency, load weights, published totals and counts, glossaries, Cambodia sites | 37 s | 4.2 GB |
 | `thor describe` | lazy aggregates, 6 figures, descriptive.md | 7 s | 1.5 GB |
 | `thor ml` | 500k sample, Optuna (15 min box), three class weightings, one ablation, the final fits, SHAP | 32 min 45 s | 1.3 GB |
 | `thor tda` | 95 monthly Rips diagrams (≤ 3,000 points each), Mapper, regression | 6 min 26 s | 0.7 GB |
@@ -190,7 +197,7 @@ full file, on a laptop with 12 logical CPUs, 16 GB RAM and no GPU:
 | `thor evaluate` | gap backtest, 4 masking tasks x 6 imputers, conformal sets, spatial CV (5+5 folds), SDMetrics, two baseline generators, conformance | 20 min 17 s | 4.2 GB |
 | `thor site` | H3 counts at 4 resolutions, 223 vector tiles in one PMTiles file, MapLibre page and libraries | 14 s | 0.8 GB |
 | `thor card` | datasheet, dataset card and Croissant metadata (validated) from the filled store | 5 s | 0.3 GB |
-| `thor release` | 11 yearly Parquet files (286 MB), card, datasheet and Croissant for them, checks (without upload) | 20 s | 3.6 GB |
+| `thor release` | 11 yearly Parquet files (288 MB), card, datasheet and Croissant for them, checks (without upload) | 20 s | 3.6 GB |
 | **total** | | **~2 h 15 min** | |
 
 `thor synth` and `thor synth-missions` are dominated by the capped MOSTLY AI training runs
@@ -210,6 +217,25 @@ short tons. The proxy is a lower bound for the recorded rows, not an estimate of
 dropped.
 
 ![Monthly records and tonnage with campaign phases](reports/figures/monthly_activity.png)
+
+**The record against outside files** ([`reports/data_quality.md`](reports/data_quality.md)).
+Three checks compare the record with files other people prepared:
+
+* **The THOR glossaries.** Every weapon type is in the weapons glossary, and the glossary's
+  record counts match this copy for all 291 types (288 of them to the row). The aircraft
+  glossary writes `F-4` where the records write `F4`: as written, 0.2% of records match it;
+  on letters and digits, 98.9% do. Its class column files four guns with 309,068 records
+  (M-39, M-61, MK-11/12, M-3) under "bomb", one reason this project derives its own classes.
+* **A second copy of the Cambodia strikes.** Open Development Cambodia publishes 115,273
+  struck sites, prepared by other people from the same wartime databases. All but 7 have a
+  record here on the same day within 1 km (median 105 m), so dates and coordinates survived
+  both routes. But at 22% of those sites no record within reach names Cambodia as its
+  target country (most name South Vietnam or Laos): the country column is not a border.
+* **Coordinate precision.** The format a coordinate was written in limits its accuracy, from
+  10 m (8-digit grid reference) to 1.9 km (degrees and minutes). 29% of coordinates end in
+  zeros in both parts, one step coarser than their format: 94% of the 8-digit grid references
+  hold 6 digits (100 m), and 13% of the degree-minute-second coordinates are given to the
+  minute. The released files state the format's limit per record (`coord_precision_m`).
 
 **Where** ([`reports/maps.md`](reports/maps.md)): log density of target coordinates by campaign
 phase. The interactive lonboard pages, with a year slider, are written to `reports/maps/`
@@ -400,6 +426,8 @@ likely to change:
 | `fill.temporal.max_rows` | 200,000 | safety cap on generated gap records |
 | `quality.*` | see the YAML | every data-quality threshold, the duplicate rules, Splink and boundary settings |
 | `quality.weights.*` | B-52, 50 tons per aircraft | load-weight checks per source system: trailing zeros, recorded weight against count × unit weight, loads no bomber could carry |
+| `quality.cambodia_sites.*` | 1 km, 95% | a site of the Cambodia file is found when a record of the same day lies this close; the share that must be found |
+| `quality.glossary_classes` | six bomb classes → BOMB, non-ordnance → SUPPORT | how the derived weapon classes map to the classes of the weapons glossary |
 | `quality.fail_on` | `never` | `error` or `warn` makes `thor quality` exit with code 1 |
 | `evaluate.*` | see the YAML | masking tasks, methods and designs, the gap backtest, the baseline generators, conformal levels, spatial block size, SDMetrics sample sizes |
 | `evaluate.conformal.min_class_rows` / `rolling_months` | 50 / 12 | calibration rows a class needs for a threshold of its own; how many past months the monthly recalibration uses |
@@ -463,8 +491,9 @@ tests/             2,000-row fake fixture (+ generator script, also for the 47-c
 docs/              schema.md (generated at ingest), methodology.md, datasheet.md,
                    dataset_card.md, croissant.json (generated by `thor card`)
 reports/           markdown reports, tables and figures from the full-data run
-scripts/           measure.py (runtime/memory), compare_generators.py (scores against
-                   training time across profiles), run_notebooks.py
+scripts/           fetch_data.py (public input and reference files), measure.py
+                   (runtime/memory), compare_generators.py (scores against training time
+                   across profiles), run_notebooks.py
 data/              raw/, interim/, processed/ (git-ignored)
 ```
 
@@ -503,8 +532,10 @@ The tests cover:
   an impossible coordinate, a placeholder count, a clock time of `2575`, a copy from another
   source system, a 100 m near-duplicate for Splink, a target in the wrong country of a fake
   border file, a missing source-month, a source system whose load weights are ten times too
-  heavy, a bomber with a load it could not carry, ...); published record counts and tonnage
-  are compared on the stated subset and years only;
+  heavy, a bomber with a load it could not carry, a glossary with a doubled count, a sites
+  file a day late or three km off, ...); published record counts and tonnage are compared on
+  the stated subset and years only; the glossaries are read as the public files are written
+  (bare carriage returns, `F-4` for `F4`);
 * the **evaluation** metrics on hand-computed values, and each baseline on a planted signal
   (LightGBM must recover a column the others determine and stop at its best round, MICE a
   linear coordinate); the gap backtest must never let the generator see the months it hides;
@@ -526,8 +557,9 @@ The tests cover:
   hexagon on every tile it touches, byte ranges from the local server, the two map libraries
   written next to the page, valid YAML in the dataset card, and Croissant records read back
   through `mlcroissant`;
-* the **release**: the yearly files hold exactly the filled store, the checks catch a dropped
-  row, a wrong month, a local path and a wrong licence, and the upload (against a fake Hub)
+* the **release**: the yearly files hold exactly the filled store plus `coord_precision_m`
+  (set for recorded coordinates only), the checks catch a dropped row, a wrong month, a
+  local path and a wrong licence, and the upload (against a fake Hub)
   creates a private repository and never uploads into a public one without `--public`.
 
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs ruff and the fast
@@ -559,6 +591,8 @@ is the owner's decision:
 
 * **Not for UXO or safety decisions.** THOR records what was *reported*: target coordinates
   are mission-planning or reported locations with unknown error, and many are missing or wrong.
+  Their format alone limits them to between 10 m and 1.9 km, and three in ten are written
+  more coarsely than that.
   Synthetic and imputed values are plausible draws from a statistical model, not reconstructions.
   None of it says where ordnance actually fell or still lies. Use national mine action
   authorities and their survey data for anything on the ground.

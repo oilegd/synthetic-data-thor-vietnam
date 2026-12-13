@@ -101,7 +101,7 @@ probable under-recording, not a historical finding.
 
 ## 3. Data quality
 
-`thor quality` runs about 90 checks on the processed store, grouped by the usual data-quality
+`thor quality` runs about 100 checks on the processed store, grouped by the usual data-quality
 dimensions: schema, completeness, validity, consistency, uniqueness, coverage, accuracy and
 drift. Each check has an explicit rule and threshold in `config/default.yaml` (`quality`) and
 returns one of five statuses: **pass**; **warn** (a warning-level rule is violated); **fail**
@@ -135,6 +135,14 @@ minute on the full file.
   coordinates**. For the last one, Natural Earth 1:50m borders (public domain, downloaded once
   to `data/external/`) are rasterised on a 0.02° grid with a 10 km tolerance, and North and
   South Vietnam are split at 17°N.
+* *Coordinate precision.* `TGTORIGCOORDSFORMAT` names the format each coordinate was recorded
+  in, and Table 1 of the THOR draft data dictionary (2016) gives the best accuracy each
+  format allows: 1,868 m for degrees and minutes, 31 m for degrees, minutes and seconds,
+  112 m and 11 m for three and four decimals of a degree, and 1 km, 100 m and 10 m for grid
+  references of four, six and eight digits. The check counts the coordinates that do not use
+  their format in full: both parts end in zeros (`174000N1054600E`, `49PCN09006700`), so the
+  coordinate was written one step coarser. That happens by accident in 1 of 100 coordinates
+  (1 of 3,600 for minutes or seconds), and the table sets the observed share next to it.
 * *Load weights.* The recorded load weight (`WEAPONSLOADEDWEIGHT`) is set against the number
   of weapons times their unit weight, per source system (`quality.weights`). A weight
   recorded ten times too large leaves three traces, and each is a check: every figure of a
@@ -169,8 +177,27 @@ minute on the full file.
     the number was counted, so a difference is a prompt to look;
   * the reported **coverage gaps**.
 
-  If the Kaggle glossaries are present, weapon and aircraft codes and unit weights are
-  checked against them (otherwise the check reports "skipped").
+  Two kinds of outside files are compared with the data when they are present
+  (`scripts/fetch_data.py` fetches them; without them the checks report "skipped"):
+  * the **THOR glossaries** of weapons and aircraft. Codes are compared on their letters and
+    digits only, because the aircraft glossary writes `F-4` where the records write `F4`;
+    the share spelled exactly as in the glossary is reported next to it. The files are read
+    as published: lines end with a bare carriage return and a few bytes are Windows-1252,
+    which a plain CSV reader takes for one endless line. Where a glossary states how many
+    records carry a code, that count is compared with the count here (an entry listed twice
+    counts once, two spellings of one code add up); where it states a weapon class, the
+    derived class is compared with it through `quality.glossary_classes`;
+  * **another copy of the Cambodia strikes**: Open Development Cambodia's list of 115,273
+    struck sites (CC BY 3.0 IGO). Its metadata gives the lineage: the bombing database the
+    US Embassy handed to the Cambodian government for ordnance clearance, prepared as a
+    geodatabase at Yale. It descends from the same wartime records by another route, so it
+    tests this copy's dates, coordinates and target countries, not the events. A site is
+    *found* when a record of the same day lies within 1 km (a k-d tree over day and
+    position; distances are great-circle). Three numbers are reported: the share of sites
+    found (a warning below 95%), the share of those with a record in reach whose target
+    country is Cambodia, and, in the other direction, the share of the records with Cambodia
+    as target country that have a site in reach. The check needs the full file and is
+    skipped on a sample.
 * *Drift.* Population stability index (PSI) of key categorical columns between consecutive
   years.
 
@@ -195,7 +222,14 @@ their own data:
 * published totals at known ratios, and a total whose years cover only part of the data;
 * published counts that match, differ, or name a column the data lack;
 * a source system whose load weights are ten times count × unit weight, and bombers with
-  250 tons each.
+  250 tons each;
+* glossaries written as the public files are (bare carriage returns, a Windows-1252 byte,
+  hyphenated aircraft roots), with one count doubled, one weapon in the wrong class, one
+  aircraft left out and one listed twice;
+* coordinates written to the minute in a format that holds seconds;
+* a sites file built from the fixture's own Cambodia records and moved 111 m north, which
+  must be found, with 15 of its strikes relabelled to another country; and the same file a
+  day late or three km off, which must not.
 
 **What the full file shows.** These are signals about the record, not corrections to it:
 
@@ -214,6 +248,9 @@ their own data:
 | completeness by source | `TGTTYPE` is 87% null in SEADAB and 4% in CACTA6669. Its 39% overall null share, and the jump after 1970, are source-system artefacts |
 | published totals | tonnage proxy / published total, within the years each total covers: Laos 0.95, Cambodia 0.72. Both reported gaps (before October 1965, November 1967) are visible in the data |
 | published counts | 4,670,420 rows, four more than the 4,670,416 Yamada & Yamada (2021) start from. Records with coordinates per target country are 1.5–4.4% above the counts in D. Farrell's public analysis of the same records (South Vietnam 1,658,623 vs 1,620,422; Laos 1,087,017 vs 1,041,519; North Vietnam 607,482 vs 581,897; Cambodia 147,097 vs 144,944). The paper's kinetic and non-kinetic counts need a column that only the 47-column layout has, and are skipped on this file |
+| coordinate precision | 29% of the 3,540,261 coordinates with a format are written one step coarser than it allows. 94% of the 723,528 eight-digit grid references end in a zero in both parts, so they hold six digits: 100 m, not 10 m. 13% of the 1,517,864 degree-minute-second coordinates are given to the minute (1.9 km, not 31 m), against 0.03% by chance, and 18% of the six-digit grid references to the kilometre. The format is the best case, not the accuracy |
+| glossaries | every weapon type is in the weapons glossary, and its record counts match this copy for all 291 types (288 to the row; 2,266,617 records here, 2,266,618 there). The aircraft glossary lists 98.9% of the records' aircraft once hyphens are ignored (0.2% as written); the rest are 85 variants such as `RB57`, `RA5` and `EC130`. Its counts match for 102 of 103 aircraft; the F-8 is listed twice there with twice the count here (149,954 vs 74,977). Its class column disagrees with the derived class for 16% of records: four guns (M-39, M-61, MK-11/MK-12, M-3; 309,068 records) and the MK-24 flare are filed under "bomb" |
+| Cambodia sites file | 115,266 of its 115,273 sites (99.99%) have a record here on the same day within 1 km, at a median of 105 m. The offset depends on the format of the record's coordinate, which suggests that the two preparations convert coordinates differently: within a metre for 86% of the sites whose record holds an eight-digit grid reference, a median of 107 m (middle half 96 to 119 m, nearly all of it in latitude) for degrees, minutes and seconds (84% of the sites), and a steady 326 m in longitude for six-digit grid references. At 22% of the sites no record in reach has Cambodia as target country (South Vietnam at 19,344 sites, Laos at 8,427, none at 6,035). In the other direction, 85% of the 147,097 records with Cambodia as target country and a coordinate are in the file (74% of 1970's, 97% of 1973's). The file lists strikes with their ordnance: photo and infra-red reconnaissance flights are not in it |
 | load weights | only SEADAB records a load weight (709,382 rows). All but 8 end in zero; the median ratio to count × unit weight is 10.6 (P10 8.8, P90 12.6); and 85% of its B-52 rows carry more than 50 tons per aircraft (median 98 tons), against 0.03% (median 10.8 tons) from count × unit weight. The recorded load weights are ten times too large, the error behind the Cambodia revision. No result here uses that column: the tonnage proxy is count × unit weight |
 | drift | PSI above 0.25 between most consecutive years for aircraft, service, mission function and target country; largest at 1973->74, the US withdrawal |
 
@@ -1155,8 +1192,10 @@ licence adds no restriction to them, and the documents say so. The code is MIT-l
 
 **Release.** `thor release` publishes only the filled store: no PRIO-GRID, H3, map or
 boundary data. It repacks the 124 monthly files into one Parquet file per year (11 files,
-286 MB) with `year` and `month` stored as columns, so the Hugging Face viewer, `datasets` and
-`pl.scan_parquet("hf://...")` read them without Hive partitioning. It writes the dataset card
+288 MB) with `year` and `month` stored as columns, so the Hugging Face viewer, `datasets` and
+`pl.scan_parquet("hf://...")` read them without Hive partitioning. It adds one column for
+readers, `coord_precision_m`: the accuracy the recorded coordinate format allows (section 3),
+null where the coordinate is missing or was generated. It writes the dataset card
 (`README.md`), the datasheet and the Croissant file for that layout, then checks the folder
 before anything is uploaded: the row counts of every subset (original, `impute`,
 `temporal_gap`, `rebalance`) must match the store, `year` and `month` must agree with the
