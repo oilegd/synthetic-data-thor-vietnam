@@ -38,6 +38,7 @@ fill:
   rebalance: {max_rows: 100}
 quality:
   boundaries: {enabled: false}   # no download in tests; test_quality.py uses a fake GeoJSON
+  cambodia_sites: {enabled: false}   # a real reference file says nothing about fake records
   weights: {min_rows: 50}
 evaluate:
   imputation: {n_rows: 150, train_rows: 800, lgbm_rounds: 20, max_classes: 8, mice_max_iter: 3}

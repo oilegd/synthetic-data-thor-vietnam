@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from thor_synth import release as R
 from thor_synth.config import ReleaseCfg, Settings
+from thor_synth.geo import PRECISION_COL
 from thor_synth.io import ID_COL
 
 REPO = "someone/thor-test"
@@ -47,10 +48,12 @@ def test_yearly_files_hold_exactly_the_filled_store(released: tuple[Settings, di
         f"thor_filled-{y}.parquet" for y in years
     ]
     assert rel.height == store.height == info["real"] + info["impute"]
-    assert rel.columns[-2:] == ["year", "month"]
+    assert rel.columns[-3:] == [PRECISION_COL, "year", "month"]  # the one column a release adds
     assert (rel.schema["year"], rel.schema["month"]) == (pl.Int16, pl.Int8)
+    assert rel.schema[PRECISION_COL] == pl.Float32
     key = [ID_COL, "is_synthetic"]
-    assert _int_keys(rel).sort(key).equals(_int_keys(store.select(rel.columns)).sort(key))
+    stored = rel.drop(PRECISION_COL)
+    assert _int_keys(stored).sort(key).equals(_int_keys(store.select(stored.columns)).sort(key))
     for path in data.glob("*.parquet"):  # sorted by date inside every file
         assert pl.read_parquet(path)[cfg.ingest.date_column].drop_nulls().is_sorted()
     assert info["summary"]["subsets"] == {"original": info["real"], "impute": info["impute"]}
@@ -73,13 +76,41 @@ def test_documents_describe_the_release_and_its_licence(released: tuple[Settings
     assert f"Published at https://huggingface.co/datasets/{REPO}." in sheet
     assert "partition keys" not in sheet
     assert "| `year` | Int16 | year of MSNDATE |" in sheet
+    assert (
+        f"| `{PRECISION_COL}` | Float32 | best accuracy of the recorded target coordinate" in sheet
+    )
+    assert f"`WEAPONTYPECLASS`, `{PRECISION_COL}`." in sheet
     meta = json.loads((out / "croissant.json").read_text(encoding="utf-8"))
     assert meta["license"] == "https://creativecommons.org/licenses/by/4.0/"
     assert meta["url"] == f"https://huggingface.co/datasets/{REPO}"
     assert meta["distribution"][0]["includes"] == "data/*.parquet"
-    assert {"year", "month", ID_COL, "is_synthetic"} <= {
+    assert {"year", "month", ID_COL, "is_synthetic", PRECISION_COL} <= {
         f["name"] for f in meta["recordSet"][0]["field"]
     }
+
+
+def test_precision_only_for_recorded_coordinates(ingested: Settings) -> None:
+    lat, lon = ingested.ingest.lat_column, ingested.ingest.lon_column
+    dms, grid = "DDMMSSN DDDMMSSE", "##ABC111222"
+    rows = [  # format, latitude, columns the generator filled, expected metres
+        (dms, 17.5, None, 31.133),
+        (grid, 17.5, None, 100.0),
+        (grid, 17.5, "WEAPONTYPECLASS", 100.0),  # an imputed copy that kept its coordinate
+        (dms, 17.5, f"{lat},{lon}", None),  # a generated coordinate has no recorded accuracy
+        (dms, None, None, None),  # a format, but 000000S0000000W behind it
+        (None, 17.5, None, None),
+        ("SOMETHING ELSE", 17.5, None, None),
+    ]
+    df = pl.DataFrame(
+        rows,
+        schema={"TGTORIGCOORDSFORMAT": pl.String, lat: pl.Float64, "filled_columns": pl.String, "want": pl.Float32},
+        orient="row",
+    ).with_columns(pl.lit(105.0).alias(lon))  # fmt: skip
+    (expr,) = R.precision_column(ingested, df.columns)
+    got = df.select(expr)
+    assert got.schema == {PRECISION_COL: pl.Float32}
+    assert got[PRECISION_COL].to_list() == pytest.approx(df["want"].to_list(), nan_ok=True)
+    assert R.precision_column(ingested, [lat, lon, "filled_columns"]) == []  # no format column
 
 
 @pytest.mark.usefixtures("posix_paths_for_mlcroissant")

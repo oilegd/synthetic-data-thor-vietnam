@@ -30,6 +30,7 @@ from loguru import logger
 
 from thor_synth import __version__
 from thor_synth.config import Settings
+from thor_synth.geo import PRECISION_COL
 from thor_synth.ingest import DERIVED_COLUMNS
 from thor_synth.io import ID_COL, mark_stage, stage_done
 
@@ -79,6 +80,13 @@ COLUMN_DOCS = {
 }
 # in the released files year and month are stored columns, not Hive partition keys
 STORED_KEY_DOCS = {"year": "year of MSNDATE", "month": "month of MSNDATE (1-12)"}
+# columns `thor release` adds to the published files
+RELEASE_DOCS = {
+    PRECISION_COL: "best accuracy of the recorded target coordinate in metres, from the format it "
+    "was written in (TGTORIGCOORDSFORMAT; THOR data dictionary, Table 1). Null where the "
+    "coordinate is missing, generated, or in no listed format. Many coordinates are written "
+    "more coarsely than their format allows, so read it as a lower bound on the error",
+}
 
 
 @dataclass(frozen=True)
@@ -144,6 +152,8 @@ def file_schema(cfg: Settings) -> dict[str, pl.DataType]:
 def describe_column(name: str) -> str:
     if name in STORED_KEY_DOCS:  # only present in a schema when the files store them
         return STORED_KEY_DOCS[name]
+    if name in RELEASE_DOCS:
+        return RELEASE_DOCS[name]
     if name in FLAG_DOCS:
         return FLAG_DOCS[name]
     if name in DERIVED_COLUMNS:
@@ -428,7 +438,8 @@ def datasheet(
         "",
         f"- Typed from the data (no hard-coded schema), {ing.get('rows_quarantined_invalid_date', 0)} rows "
         "with impossible dates quarantined, coordinates validated, Hive-partitioned by year and month.",
-        "- Derived columns: `RECORD_ID`, `is_valid_coord`, `campaign_phase`, `WEAPONTYPECLASS`.",
+        "- Derived columns: `RECORD_ID`, `is_valid_coord`, `campaign_phase`, `WEAPONTYPECLASS`"
+        + (f", `{PRECISION_COL}`." if PRECISION_COL in schema else "."),
         "- Gap filling (`thor fill`) with a MOSTLY AI generator trained locally on a sample. Original rows "
         "are never changed. Imputed values live in synthetic copies that point to their original "
         "(`source_record_id`).",

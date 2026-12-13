@@ -1,16 +1,18 @@
 """Geometry shared by the stages: distances, web-mercator, and the country a point falls in.
 
 One great-circle distance (numpy and Polars forms, same Earth radius), one web-mercator
-projection, and the rasterised country masks that answer "is this coordinate in the country
-the record states?" for `thor quality` and for anything that generates coordinates.
+projection, the rasterised country masks that answer "is this coordinate in the country
+the record states?" for `thor quality` and for anything that generates coordinates, and the
+accuracy a recorded coordinate can have given the format it was written in.
 """
 
 from __future__ import annotations
 
 import math
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import polars as pl
@@ -80,6 +82,70 @@ def mercator(lat: Any, lon: Any) -> tuple[np.ndarray, np.ndarray]:
     x = np.radians(np.asarray(lon, dtype=float)) * MERCATOR_RADIUS_M
     y = np.log(np.tan(np.pi / 4 + np.radians(lat) / 2)) * MERCATOR_RADIUS_M
     return x, y
+
+
+# --------------------------------------------------------------------------- precision
+ORIG_COORDS_COL = "TGTORIGCOORDS"  # the coordinate as recorded, e.g. 144110N1073207E
+ORIG_FORMAT_COL = "TGTORIGCOORDSFORMAT"  # the format it is written in, e.g. DDMMSSN DDDMMSSE
+PRECISION_COL = "coord_precision_m"  # added to the released files
+
+
+@dataclass(frozen=True)
+class CoordFormat:
+    """One value of TGTORIGCOORDSFORMAT and the accuracy it allows.
+
+    ``precision_m`` is the "limit of geolocation accuracy" of Table 1 in the THOR draft data
+    dictionary (2016). ``zeros`` is what both components of a coordinate end in when it was
+    really written in the next coarser format (``coarser_m``): "00" for seconds or minutes,
+    "0" for a decimal or a grid digit.
+    """
+
+    name: str
+    precision_m: float
+    kind: Literal["latlon", "mgrs"]
+    zeros: str
+    coarser_m: float
+
+    @property
+    def chance(self) -> float:
+        """How often both components end in ``zeros`` by accident."""
+        return (1 / 60 if self.zeros == "00" else 1 / 10) ** 2
+
+
+COORD_FORMATS: tuple[CoordFormat, ...] = (
+    CoordFormat("DDMMN DDDMME", 1868.0, "latlon", "00", 112080.0),
+    CoordFormat("DDMMSSN DDDMMSSE", 31.133, "latlon", "00", 1868.0),
+    CoordFormat("DD.DDDN DDD.DDDE", 112.0, "latlon", "0", 1120.8),
+    CoordFormat("DD.DDDDN DDD.DDDDE", 11.2, "latlon", "0", 112.0),
+    CoordFormat("##ABC1122", 1000.0, "mgrs", "0", 10000.0),
+    CoordFormat("##ABC111222", 100.0, "mgrs", "0", 1000.0),
+    CoordFormat("##ABC11112222", 10.0, "mgrs", "0", 100.0),
+)
+
+
+def coord_precision_expr(fmt: pl.Expr) -> pl.Expr:
+    """Metres of accuracy the recorded coordinate format allows (null: format not listed)."""
+    table = {f.name: f.precision_m for f in COORD_FORMATS}
+    return fmt.replace_strict(table, default=None, return_dtype=pl.Float32)
+
+
+def coord_coarser_expr(orig: pl.Expr, fmt: pl.Expr) -> pl.Expr:
+    """True where a coordinate is written one step coarser than its format allows.
+
+    Both components end in zeros: 174000N1054600E is given to the minute although the format
+    holds seconds, 49PCN09006700 to the kilometre although the grid reference holds 10 m.
+    Null where the format is not listed or the string does not have its shape.
+    """
+    lat = orig.str.extract(r"^(\d+)[NS]", 1)
+    lon = orig.str.extract(r"[NS](\d+)[EW]$", 1)
+    grid = orig.str.extract(r"^\d{1,2}[A-Z]{3}(\d+)$", 1)  # easting then northing, same length
+    east = grid.str.slice(0, grid.str.len_chars() // 2)
+    out = pl.lit(None, pl.Boolean)
+    for f in COORD_FORMATS:
+        a, b = (lat, lon) if f.kind == "latlon" else (east, grid)
+        hit = a.str.ends_with(f.zeros) & b.str.ends_with(f.zeros)
+        out = pl.when(fmt == f.name).then(hit).otherwise(out)
+    return out
 
 
 # --------------------------------------------------------------------------- countries

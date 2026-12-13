@@ -12,7 +12,8 @@ Every check is a small, documented test with an explicit rule and threshold (all
                      probabilistic near-duplicates (Splink) on a sample of months
 * **coverage**     - monthly gaps, gaps per source system, clock-time and day heaping
 * **accuracy**     - comparison with published figures and reported gaps
-  (``config/references.yaml``) and with the THOR glossaries when available
+  (``config/references.yaml``), with the THOR glossaries and with another copy of the
+  Cambodia strikes when those files are available (``scripts/fetch_data.py``)
 * **drift**        - population stability between consecutive years
 
 A check never changes the data. Duplicates are *flagged* in a side table
@@ -26,6 +27,7 @@ checks); ``info`` (descriptive, no threshold); ``skipped`` (column, file or libr
 from __future__ import annotations
 
 import datetime as dt
+import io
 import itertools
 import json
 import logging
@@ -44,7 +46,18 @@ from pydantic import BaseModel, ConfigDict
 
 from thor_synth import plotting
 from thor_synth.config import OUT_OF_RANGE_PHASE, Settings, Severity
-from thor_synth.geo import boundary_file, country_masks, country_status, haversine_km_expr
+from thor_synth.geo import (
+    COORD_FORMATS,
+    KM_PER_DEGREE,
+    ORIG_COORDS_COL,
+    ORIG_FORMAT_COL,
+    boundary_file,
+    coord_coarser_expr,
+    country_masks,
+    country_status,
+    haversine_km,
+    haversine_km_expr,
+)
 from thor_synth.io import (
     ID_COL,
     list_partitions,
@@ -697,6 +710,7 @@ def check_validity(ctx: Ctx) -> list[Check]:
                 scope=r["valid"],
             )
         )
+        out.extend(check_coord_formats(ctx))
 
     # numeric plausibility ranges and placeholders
     for col, (lo, hi) in q.ranges.items():
@@ -916,6 +930,82 @@ def check_validity(ctx: Ctx) -> list[Check]:
             )
         )
     return out
+
+
+def _metres(x: float) -> str:
+    return f"{x:,.0f} m" if x >= 100 else f"{x:g} m"
+
+
+def check_coord_formats(ctx: Ctx) -> list[Check]:
+    """What each recorded coordinate format allows, and how many coordinates use it in full.
+
+    The format gives the best accuracy a coordinate can have (THOR data dictionary, Table 1).
+    A coordinate whose two parts both end in zeros was written one step coarser than that.
+    """
+    dim, ic = "validity", ctx.cfg.ingest
+    cid, title = (
+        "validity.coord_format_precision",
+        "Coordinates are written as precisely as their format allows",
+    )
+    missing = ctx.missing(ORIG_COORDS_COL, ORIG_FORMAT_COL)
+    if missing:
+        return [skipped(cid, dim, title, f"not in this layout: {', '.join(missing)}")]
+    fmt, coarser = pl.col(ORIG_FORMAT_COL), coord_coarser_expr(pl.col(ORIG_COORDS_COL), pl.col(ORIG_FORMAT_COL))  # fmt: skip
+    df = _c(
+        ctx.lf.filter(pl.col(ic.lat_column).is_not_null() & pl.col(ic.lon_column).is_not_null())
+        .group_by(fmt.cast(pl.String).alias("format"))
+        .agg(pl.len().alias("records"), coarser.sum().alias("written_coarser"))
+    )
+    spec = pl.DataFrame(
+        {
+            "format": [f.name for f in COORD_FORMATS],
+            "precision_m": [f.precision_m for f in COORD_FORMATS],
+            "coarser_precision_m": [f.coarser_m for f in COORD_FORMATS],
+            "by_chance": [f.chance for f in COORD_FORMATS],
+        }
+    )
+    total = int(df["records"].sum()) if df.height else 0
+    df = df.join(spec, on="format", how="left").sort("records", descending=True)
+    listed = df.filter(pl.col("precision_m").is_not_null())
+    scope = int(listed["records"].sum()) if listed.height else 0
+    if not scope:
+        return [skipped(cid, dim, title, "no coordinate states a format of the data dictionary")]
+    ctx.tables["dq_coord_precision"] = df.select(
+        "format",
+        "records",
+        (pl.col("records") / total).alias("share"),
+        "precision_m",
+        (pl.col("written_coarser") / pl.col("records")).alias("coarser_share"),
+        "by_chance",
+        "coarser_precision_m",
+    )
+    n_coarser = int(listed["written_coarser"].sum())
+    ctx.facts["coord_formats"] = {
+        "with_format": scope,
+        "without_format": total - scope,
+        "written_coarser": n_coarser,
+    }
+    return [
+        Check(
+            cid,
+            dim,
+            title,
+            "info",
+            "info",
+            observed=f"{pct(n_coarser / scope)} of {scope:,} coordinates end in zeros in both "
+            "parts: written one step coarser than their format",
+            affected=n_coarser,
+            scope=scope,
+            details="; ".join(
+                f"{r['format']} (allows {_metres(r['precision_m'])}): "
+                f"{pct(r['written_coarser'] / r['records'])} written to "
+                f"{_metres(r['coarser_precision_m'])}, {pct(r['by_chance'])} expected by chance"
+                for r in listed.to_dicts()
+            )
+            + f". {total - scope:,} coordinates have no format, or one the data dictionary "
+            "does not list.",
+        )
+    ]
 
 
 # =========================================================================== consistency
@@ -2327,6 +2417,7 @@ def check_accuracy(ctx: Ctx) -> list[Check]:
             )
         )
     out.extend(check_glossaries(ctx))
+    out.extend(check_cambodia_sites(ctx))
     return out
 
 
@@ -2549,9 +2640,39 @@ def _find_col(columns: list[str], *keywords: str) -> str | None:
     return None
 
 
+def read_glossary(path: Path) -> pl.DataFrame:
+    """A glossary CSV with every column as text.
+
+    The public files end their lines with a bare carriage return and hold a few Windows-1252
+    bytes: a plain CSV reader takes the first for one endless line and stops at the second.
+    """
+    raw = Path(path).read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return pl.read_csv(io.BytesIO(text.encode("utf-8")), infer_schema_length=0)
+
+
+def code_key(e: pl.Expr) -> pl.Expr:
+    """A code reduced to its letters and digits: F-4, F 4 and F4/ are one aircraft."""
+    return e.str.to_uppercase().str.replace_all(r"[^A-Z0-9]", "")
+
+
+def _upper(e: pl.Expr) -> pl.Expr:
+    return e.str.strip_chars().str.to_uppercase()
+
+
 def check_glossaries(ctx: Ctx) -> list[Check]:
-    """Weapon/aircraft codes in the data vs the official THOR glossaries (if downloaded)."""
+    """Weapon/aircraft codes in the data vs the official THOR glossaries (if downloaded).
+
+    Codes are compared on their letters and digits only: the aircraft glossary writes F-4
+    where the records write F4. Where a glossary carries record counts or weapon classes,
+    those are compared too.
+    """
     out, dim, p = [], "accuracy", ctx.cfg.paths
+    count_rows: list[pl.DataFrame] = []
     # an internal glossary is always written: one row per weapon type, for reviewing the rules
     if "WEAPONTYPE" in ctx.names:
         aggs = [pl.len().alias("rows")]
@@ -2564,9 +2685,9 @@ def check_glossaries(ctx: Ctx) -> list[Check]:
             .agg(aggs)
             .sort(["rows", "WEAPONTYPE"], descending=[True, False])
         )
-    for kind, path, col, keys in (
-        ("weapons", p.weapons_glossary, "WEAPONTYPE", ("WEAPON",)),
-        ("aircraft", p.aircraft_glossary, "AIRCRAFT_ROOT", ("AIRCRAFT",)),
+    for kind, path, col in (
+        ("weapons", p.weapons_glossary, "WEAPONTYPE"),
+        ("aircraft", p.aircraft_glossary, "AIRCRAFT_ROOT"),
     ):
         cid, title = (
             f"accuracy.glossary.{kind}",
@@ -2581,26 +2702,36 @@ def check_glossaries(ctx: Ctx) -> list[Check]:
                     cid,
                     dim,
                     title,
-                    f"{Path(path).name} not found; download it with the Kaggle release (see README)",
+                    f"{Path(path).name} not found; get it with `scripts/fetch_data.py` "
+                    "or from the Kaggle release (see README)",
                 )
             )
             continue
-        gl = pl.read_csv(path, infer_schema_length=0, encoding="utf8-lossy")
+        try:
+            gl = read_glossary(path)
+        except (OSError, pl.exceptions.PolarsError) as e:
+            out.append(skipped(cid, dim, title, f"{Path(path).name} could not be read: {e}"))
+            continue
         key = (
-            _find_col(gl.columns, *keys, "TYPE")
+            _find_col(gl.columns, "WEAPON", "TYPE")
             if kind == "weapons"
-            else _find_col(gl.columns, "AIRCRAFT", "NAME")
-        ) or _find_col(gl.columns, *keys)
+            else _find_col(gl.columns, "ROOT") or _find_col(gl.columns, "AIRCRAFT", "NAME")
+        ) or _find_col(gl.columns, "WEAPON" if kind == "weapons" else "AIRCRAFT")
         if key is None:
             out.append(skipped(cid, dim, title, f"no key column recognised in {list(gl.columns)}"))
             continue
-        known = set(gl[key].drop_nulls().str.strip_chars().str.to_uppercase().to_list())
-        counts = _c(ctx.lf.filter(pl.col(col).is_not_null()).group_by(col).len())
-        unknown = counts.filter(~pl.col(col).str.to_uppercase().is_in(list(known))).sort(
-            "len", descending=True
+        gl = gl.with_columns(code_key(pl.col(key)).alias("_k")).filter(
+            pl.col("_k").str.len_chars() > 0
         )
+        known, written = set(gl["_k"].to_list()), set(gl.select(_upper(pl.col(key)))[key].to_list())
+        counts = _c(ctx.lf.filter(pl.col(col).is_not_null()).group_by(col).len()).with_columns(
+            code_key(pl.col(col)).alias("_k"),
+            _upper(pl.col(col)).is_in(list(written)).alias("_as_written"),
+        )
+        unknown = counts.filter(~pl.col("_k").is_in(list(known))).sort("len", descending=True)
         bad = int(unknown["len"].sum()) if unknown.height else 0
         scope = int(counts["len"].sum())
+        as_written = int(counts.filter(pl.col("_as_written"))["len"].sum())
         out.append(
             Check(
                 cid,
@@ -2612,24 +2743,26 @@ def check_glossaries(ctx: Ctx) -> list[Check]:
                 expected="<= 1%",
                 affected=bad,
                 scope=scope,
-                details=f"glossary key column {key!r}; "
+                details=f"glossary key column {key!r}, compared on letters and digits only "
+                f"({pct(as_written / max(scope, 1))} of records are spelled as in the glossary); "
                 + "; ".join(f"{r[col]}: {r['len']:,}" for r in unknown.head(8).to_dicts()),
             )
         )
         wcol = _find_col(gl.columns, "WEIGHT") if kind == "weapons" else None
         if wcol and "WEAPONTYPEWEIGHT" in ctx.names:
             ref = (
-                gl.select(
-                    pl.col(key).str.strip_chars().str.to_uppercase().alias("_k"),
-                    pl.col(wcol).cast(pl.Float64, strict=False).alias("_w"),
-                )
+                gl.select("_k", pl.col(wcol).cast(pl.Float64, strict=False).alias("_w"))
                 .drop_nulls()
                 .unique("_k")
             )
             data = _c(
                 ctx.lf.filter(pl.col(col).is_not_null())
-                .group_by(pl.col(col).str.to_uppercase().alias("_k"))
-                .agg(pl.col("WEAPONTYPEWEIGHT").drop_nulls().mode().first().alias("w"), pl.len())
+                .group_by(code_key(pl.col(col)).alias("_k"))
+                .agg(
+                    pl.col("WEAPONTYPEWEIGHT").drop_nulls().mode().first().alias("w"),
+                    pl.len(),
+                    pl.col(col).mode().first().alias("name"),
+                )
             )
             j = data.join(ref, on="_k")
             diff = j.filter((pl.col("w") - pl.col("_w")).abs() > 0.5)
@@ -2645,11 +2778,332 @@ def check_glossaries(ctx: Ctx) -> list[Check]:
                     affected=int(diff["len"].sum()) if diff.height else 0,
                     scope=int(j["len"].sum()) if j.height else 0,
                     details="; ".join(
-                        f"{r['_k']}: data {num(r['w'])} vs glossary {num(r['_w'])}"
+                        f"{r['name']}: data {num(r['w'])} vs glossary {num(r['_w'])}"
                         for r in diff.head(6).to_dicts()
                     ),
                 )
             )
+        ccol = _find_col(gl.columns, "COUNT")
+        if ccol:
+            c, rows = _glossary_counts(ctx, kind, col, gl, key, ccol, counts)
+            out.append(c)
+            if rows is not None:
+                count_rows.append(rows)
+        kcol = _find_col(gl.columns, "CLASS") if kind == "weapons" else None
+        if kcol and "WEAPONTYPECLASS" in ctx.names:
+            out.append(_glossary_classes(ctx, gl, kcol))
+    if count_rows:
+        ctx.tables["dq_glossary_counts"] = pl.concat(count_rows).sort(
+            pl.col("difference").abs(), "glossary", "glossary_key", descending=[True, False, False]
+        )
+    return out
+
+
+def _glossary_counts(
+    ctx: Ctx,
+    kind: str,
+    col: str,
+    gl: pl.DataFrame,
+    key: str,
+    ccol: str,
+    counts: pl.DataFrame,
+) -> tuple[Check, pl.DataFrame | None]:
+    """Records per code here against the count the glossary states for it."""
+    cid, title = (
+        f"accuracy.glossary.{kind}_counts",
+        f"Records per {col} value match the counts in the {kind} glossary",
+    )
+    if ctx.q.data_fraction != 1:
+        return skipped(cid, "accuracy", title, "counts are compared on the full file only"), None
+    dropped = {t.upper() for t in ctx.cfg.ingest.null_tokens}  # ingest reads these as missing
+    spelled = _upper(pl.col(key))
+    ref = (
+        gl.filter(~spelled.is_in(list(dropped)))
+        .with_columns(pl.len().over(spelled).alias("listed"))
+        .unique(spelled, keep="first", maintain_order=True)  # an entry listed twice counts once
+        .group_by("_k", maintain_order=True)  # two spellings of one code add up
+        .agg(
+            pl.col(key).first().alias("glossary_key"),
+            pl.col(ccol).cast(pl.Int64, strict=False).sum().alias("glossary_count"),
+            pl.col("listed").max(),
+        )
+    )
+    j = (
+        ref.join(counts.group_by("_k").agg(pl.col("len").sum().alias("records")), on="_k", how="left")
+        .with_columns(pl.col("records").fill_null(0).cast(pl.Int64))
+        .with_columns((pl.col("records") - pl.col("glossary_count")).alias("difference"))
+        .sort(pl.col("difference").abs(), descending=True)
+    )  # fmt: skip
+    tol = ctx.q.glossary_count_tolerance
+    off = j.filter(pl.col("difference").abs() > tol * pl.col("glossary_count"))
+    same = int((j["difference"] == 0).sum())
+    table = j.select(pl.lit(kind).alias("glossary"), "glossary_key", "records", "glossary_count", "difference", "listed")  # fmt: skip
+    return (
+        Check(
+            cid,
+            "accuracy",
+            title,
+            "info",
+            judge(off.height <= 0.05 * j.height, "info"),
+            observed=f"{j.height - off.height} of {j.height} values within {pct(tol, 0)} of the "
+            f"glossary's count ({same} identical); {int(j['records'].sum()):,} records here, "
+            f"{int(j['glossary_count'].sum()):,} there",
+            expected=">= 95% of the values",
+            affected=off.height,
+            scope=j.height,
+            details=f"count column {ccol!r}. "
+            + "; ".join(
+                f"{r['glossary_key']}: {r['records']:,} here, {r['glossary_count']:,} in the glossary"
+                + (f" (listed {r['listed']} times there)" if r["listed"] > 1 else "")
+                for r in off.head(6).to_dicts()
+            ),
+        ),
+        table,
+    )
+
+
+def _glossary_classes(ctx: Ctx, gl: pl.DataFrame, kcol: str) -> Check:
+    """The derived weapon class against the class the glossary files each weapon under."""
+    mapping = ctx.q.glossary_classes
+    data = _c(
+        ctx.lf.filter(pl.col("WEAPONTYPE").is_not_null() & pl.col("WEAPONTYPECLASS").is_not_null())
+        .group_by("WEAPONTYPE")
+        .agg(pl.col("WEAPONTYPECLASS").mode().sort().first().alias("class"), pl.len().alias("records"))
+    ).with_columns(code_key(pl.col("WEAPONTYPE")).alias("_k"))  # fmt: skip
+    ref = gl.select("_k", _upper(pl.col(kcol)).alias("glossary_class")).drop_nulls().unique("_k")
+    j = data.join(ref, on="_k").with_columns(
+        (pl.col("class").replace(mapping) == pl.col("glossary_class")).alias("agrees")
+    )
+    ctx.tables["dq_glossary_weapon_class"] = (
+        j.group_by("class", "glossary_class", "agrees")
+        .agg(pl.len().alias("weapon_types"), pl.col("records").sum())
+        .sort("records", descending=True)
+    )
+    off = j.filter(~pl.col("agrees")).sort("records", descending=True)
+    bad, scope = int(off["records"].sum()), int(j["records"].sum())
+    return Check(
+        "accuracy.glossary.weapon_class",
+        "accuracy",
+        "Derived weapon classes agree with the classes of the weapons glossary",
+        "info",
+        "info",
+        observed=f"{pct(bad / max(scope, 1))} of records ({off.height} of {j.height} weapon types) "
+        "are in another class in the glossary",
+        affected=bad,
+        scope=scope,
+        details=f"glossary class column {kcol!r}; derived classes are mapped by "
+        "`quality.glossary_classes`. "
+        + "; ".join(
+            f"{r['WEAPONTYPE']}: {r['class']} here, {r['glossary_class']} there ({r['records']:,})"
+            for r in off.head(6).to_dicts()
+        ),
+    )
+
+
+# =========================================================================== Cambodia sites
+DAY_APART_KM = 1e5  # two days are further apart than any two points of the theatre
+
+
+def nearest_same_day(
+    a: tuple[np.ndarray, np.ndarray, np.ndarray], b: tuple[np.ndarray, np.ndarray, np.ndarray]
+) -> tuple[np.ndarray, np.ndarray]:
+    """For each point of ``a`` the nearest point of ``b`` with the same day.
+
+    Points are (day number, latitude, longitude). Returns the great-circle distance in km
+    (inf where ``b`` has nothing that day) and the position of that point in ``b``.
+    """
+    from scipy.spatial import cKDTree
+
+    if not len(b[0]) or not len(a[0]):
+        return np.full(len(a[0]), np.inf), np.zeros(len(a[0]), dtype=np.int64)
+    shrink = math.cos(math.radians(float(np.mean(b[1]))))
+
+    def flat(p: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
+        day, lat, lon = (np.asarray(v, dtype=float) for v in p)
+        return np.c_[day * DAY_APART_KM, lat * KM_PER_DEGREE, lon * KM_PER_DEGREE * shrink]
+
+    _, i = cKDTree(flat(b)).query(flat(a))
+    km = haversine_km(a[1], a[2], np.asarray(b[1])[i], np.asarray(b[2])[i])
+    return np.where(np.asarray(a[0]) == np.asarray(b[0])[i], km, np.inf), i
+
+
+def read_sites(path: Path, date: str, lat: str, lon: str) -> pl.DataFrame:
+    """Day, latitude and longitude of each row of a sites file (rows lacking one are dropped)."""
+    raw = pl.read_csv(path, infer_schema_length=0, encoding="utf8-lossy")
+    missing = [c for c in (date, lat, lon) if c not in raw.columns]
+    if missing:
+        raise KeyError(f"no column {', '.join(missing)}")
+    return raw.select(
+        pl.col(date).str.slice(0, 10).str.replace_all("/", "-").str.to_date("%Y-%m-%d", strict=False).alias("day"),
+        pl.col(lat).cast(pl.Float64, strict=False).alias("lat"),
+        pl.col(lon).cast(pl.Float64, strict=False).alias("lon"),
+    ).drop_nulls()  # fmt: skip
+
+
+def _points(df: pl.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    return df["day"].cast(pl.Int32).to_numpy(), df["lat"].to_numpy(), df["lon"].to_numpy()
+
+
+def check_cambodia_sites(ctx: Ctx) -> list[Check]:
+    """The record against another copy of the Cambodia strikes, site by site.
+
+    The file lists the sites struck in Cambodia, one row per site, day and load. It descends
+    from the same wartime databases but was prepared by other people, so it tests the dates,
+    coordinates and target countries of this copy: is each site here on the same day, and
+    does the record say it was in Cambodia?
+    """
+    dim, c, ic = "accuracy", ctx.q.cambodia_sites, ctx.cfg.ingest
+    path = Path(ctx.cfg.paths.cambodia_sites)
+    cid, title = (
+        "accuracy.cambodia_sites.found",
+        f"Sites of the Cambodia file have a record here on the same day within {c.max_km:g} km",
+    )
+    if not c.enabled:
+        return []
+    if not path.exists():
+        return [skipped(cid, dim, title, f"{path.name} not found; get it with `scripts/fetch_data.py`")]  # fmt: skip
+    missing = ctx.missing(ic.date_column, ic.lat_column, ic.lon_column, "TGTCOUNTRY")
+    if missing:
+        return [skipped(cid, dim, title, f"not in this layout: {', '.join(missing)}")]
+    if ctx.q.data_fraction != 1:
+        return [skipped(cid, dim, title, "needs the full file: a sample holds a share of the records")]  # fmt: skip
+    try:
+        sites = read_sites(path, c.date_column, c.lat_column, c.lon_column)
+    except (OSError, KeyError, pl.exceptions.PolarsError) as e:
+        return [skipped(cid, dim, title, f"{path.name} could not be read: {e}")]
+    if not sites.height:
+        return [skipped(cid, dim, title, f"no usable row in {path.name}")]
+    pad = 2 * c.max_km / KM_PER_DEGREE
+    near = pl.col(ic.lat_column).is_between(
+        sites["lat"].min() - pad, sites["lat"].max() + pad
+    ) & pl.col(ic.lon_column).is_between(sites["lon"].min() - pad, sites["lon"].max() + pad)
+    rec = _c(
+        ctx.lf.filter(
+            pl.col(ic.date_column).is_not_null()
+            & pl.col(ic.lat_column).is_not_null()
+            & pl.col(ic.lon_column).is_not_null()
+            & (near | (pl.col("TGTCOUNTRY") == c.country))
+        ).select(
+            pl.col(ic.date_column).alias("day"),
+            pl.col(ic.lat_column).cast(pl.Float64).alias("lat"),
+            pl.col(ic.lon_column).cast(pl.Float64).alias("lon"),
+            pl.col("TGTCOUNTRY").alias("country"),
+            pl.col(ORIG_FORMAT_COL).alias("format")
+            if ORIG_FORMAT_COL in ctx.names
+            else pl.lit(None, pl.String).alias("format"),
+        )
+    )
+    rec = rec.sort("day", "lat", "lon", "format", "country", nulls_last=True)
+    stated = rec.filter(pl.col("country") == c.country)
+    km, i = nearest_same_day(_points(sites), _points(rec))
+    km_stated, _ = nearest_same_day(_points(sites), _points(stated))
+    km_back, _ = nearest_same_day(_points(stated), _points(sites))
+    sites = sites.with_columns(
+        pl.Series("km", km),
+        pl.Series("found", km <= c.max_km),
+        pl.Series("stated", km_stated <= c.max_km),
+        (rec["format"][i] if rec.height else pl.Series([None] * sites.height, dtype=pl.String)).alias("format"),
+    )  # fmt: skip
+    stated = stated.with_columns(pl.Series("found", km_back <= c.max_km))
+    n, found = sites.height, int(sites["found"].sum())
+    hit = sites.filter(pl.col("found"))
+    by_year = (
+        sites.group_by(pl.col("day").dt.year().alias("year"))
+        .agg(
+            pl.len().alias("sites"),
+            pl.col("found").mean().alias("found_share"),
+            (pl.col("km").filter(pl.col("found")).median() * 1000).alias("median_m"),
+            pl.col("stated").mean().alias("stated_share"),
+        )
+        .join(
+            stated.group_by(pl.col("day").dt.year().alias("year")).agg(
+                pl.len().alias("records"), pl.col("found").mean().alias("records_in_file")
+            ),
+            on="year",
+            how="full",
+            coalesce=True,
+        )
+        .sort("year")
+    )
+    ctx.tables["dq_cambodia_sites"] = by_year
+    by_format = (
+        hit.group_by("format")
+        .agg(pl.len().alias("sites"), (pl.col("km").median() * 1000).alias("median_m"))
+        .sort("sites", descending=True)
+    )
+    ctx.facts["cambodia_sites"] = {
+        "sites": n,
+        "found": found,
+        "stated": int(sites["stated"].sum()),
+        "median_m": float(hit["km"].median() * 1000) if found else None,
+        "records": stated.height,
+        "records_in_file": int(stated["found"].sum()),
+    }
+    out = [
+        Check(
+            cid,
+            dim,
+            title,
+            "warn",
+            judge(found / n >= c.min_found_share, "warn"),
+            observed=f"{pct(found / n)} of {n:,} sites"
+            + (f" (median distance {hit['km'].median() * 1000:,.0f} m)" if found else ""),
+            expected=f">= {pct(c.min_found_share, 0)}",
+            affected=n - found,
+            scope=n,
+            details=f"File {path.name}. {c.source}. Median distance by the format of the "
+            "record's coordinate: "
+            + "; ".join(
+                f"{r['format'] or 'no format'} {r['median_m']:,.0f} m ({r['sites']:,} sites)"
+                for r in by_format.head(4).to_dicts()
+            ),
+        )
+    ]
+    if found:
+        n_stated = int(hit["stated"].sum())
+        others = hit.filter(~pl.col("stated"))
+        reach = []  # what the records within reach of those sites state instead
+        for (name,), part in rec.partition_by("country", as_dict=True).items():
+            if name != c.country and others.height:
+                km_c, _ = nearest_same_day(_points(others), _points(part))
+                reach.append((int((km_c <= c.max_km).sum()), name or "no country"))
+        reach.sort(key=lambda t: (-t[0], t[1]))
+        out.append(
+            Check(
+                "accuracy.cambodia_sites.country",
+                dim,
+                f"Records at the sites of the Cambodia file state {c.country} as target country",
+                "info",
+                "info",
+                observed=f"{pct(n_stated / found)} of the {found:,} sites found have such a record "
+                f"within {c.max_km:g} km on the day",
+                affected=found - n_stated,
+                scope=found,
+                details=f"The records within {c.max_km:g} km of the other sites state: "
+                + "; ".join(f"{name} at {n:,} sites" for n, name in reach if n)
+                + " (a site can have records of several countries).",
+            )
+        )
+    if stated.height:
+        back = int(stated["found"].sum())
+        out.append(
+            Check(
+                "accuracy.cambodia_sites.records",
+                dim,
+                f"Records with {c.country} as target country are in the Cambodia file",
+                "info",
+                "info",
+                observed=f"{pct(back / stated.height)} of {stated.height:,} records with "
+                f"coordinates have a site of the same day within {c.max_km:g} km",
+                affected=stated.height - back,
+                scope=stated.height,
+                details="By year: "
+                + "; ".join(
+                    f"{r['year']} {pct(r['records_in_file'], 0)}"
+                    for r in by_year.filter(pl.col("records") >= 1000).to_dicts()
+                ),
+            )
+        )
     return out
 
 
@@ -3048,6 +3502,14 @@ def write_report(cfg: Settings, suite: Suite) -> Path:
         ["name", "records", "published", "difference", "agrees", "verified"],
     )
     table("dq_weight_reconciliation", "Load weight vs count x unit weight, by source system")
+    table("dq_coord_precision", "Original coordinate formats and what they allow")
+    table(
+        "dq_glossary_counts",
+        "Records per code vs the glossaries' counts (largest differences)",
+        n=10,
+    )
+    table("dq_glossary_weapon_class", "Derived weapon class vs the glossary's class")
+    table("dq_cambodia_sites", "Cambodia sites file vs the record, by year")
     if "null_by_source" in suite.figures:
         lines += [
             "",

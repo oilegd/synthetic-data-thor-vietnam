@@ -12,6 +12,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 import pytest
 from conftest import fake_boundaries
@@ -860,6 +861,178 @@ def test_glossaries(ingested: Settings, clean: pl.DataFrame, tmp_path: Path) -> 
     w = got["accuracy.glossary.weapon_weight"]
     assert w.status == "warn" and "500LB GP MK-82" in w.details
     assert got["accuracy.glossary.aircraft"].status == "skipped"
+
+
+def test_glossaries_as_published(ingested: Settings, clean: pl.DataFrame, tmp_path: Path) -> None:
+    """The public files: bare carriage returns, a Windows-1252 byte, F-4 where the data says F4."""
+    kinds = ingested.quality.glossary_classes
+    types = (
+        clean.filter(pl.col("WEAPONTYPE").is_not_null())
+        .group_by("WEAPONTYPE")
+        .agg(pl.len().alias("n"), pl.col("WEAPONTYPECLASS").drop_nulls().mode().sort().first())
+        .sort("n", "WEAPONTYPE", descending=[True, False])
+    )
+    doubled, moved = types.row(0, named=True), types.row(1, named=True)
+    lines = [
+        "WEAPON_ID,WEAPONTYPE,WEAPONTYPE_COMMON_NAME,WEAPON_CLASS,WEAPONTYPE_DESC,WEAPON_COUNT"
+    ]
+    for i, r in enumerate(types.to_dicts()):
+        cls = kinds.get(r["WEAPONTYPECLASS"], r["WEAPONTYPECLASS"]) or "BOMB"
+        cls = "SUPPORT" if r["WEAPONTYPE"] == moved["WEAPONTYPE"] and cls != "SUPPORT" else cls
+        n = r["n"] * (2 if r["WEAPONTYPE"] == doubled["WEAPONTYPE"] else 1)
+        lines.append(f'{i},"{r["WEAPONTYPE"].lower()}",name,{cls},"250\xa0lb, general purpose",{n}')
+    weapons = tmp_path / "weapons.csv"
+    weapons.write_bytes("\r".join(lines).encode("cp1252"))
+    assert Q.read_glossary(weapons).height == types.height
+    assert Q.read_glossary(weapons).columns[1] == "WEAPONTYPE"
+
+    roots = clean.group_by("AIRCRAFT_ROOT").len().drop_nulls().sort("len", descending=True)
+    absent, twice = roots.row(0, named=True), roots.row(1, named=True)
+
+    def hyphen(root: str) -> str:  # A4 -> A-4, as the glossary writes it
+        k = next((i for i, ch in enumerate(root) if ch.isdigit()), len(root))
+        return f"{root[:k]}-{root[k:]}"
+
+    lines = ["GLOSS_ID,VALIDATED_ROOT,AIRCRAFT_NAME,AC_MISSION_COUNT"]
+    for i, r in enumerate(
+        roots.filter(pl.col("AIRCRAFT_ROOT") != absent["AIRCRAFT_ROOT"]).to_dicts()
+    ):
+        row = f"{i},{hyphen(r['AIRCRAFT_ROOT'])},Some {r['AIRCRAFT_ROOT']} aircraft,{r['len']}"
+        lines += [row] * (2 if r["AIRCRAFT_ROOT"] == twice["AIRCRAFT_ROOT"] else 1)
+    aircraft = tmp_path / "aircraft.csv"
+    aircraft.write_bytes("\r".join(lines).encode("cp1252"))
+
+    cfg = edited(ingested, weapons_glossary=weapons, aircraft_glossary=aircraft)
+    ctx = ctx_of(cfg, clean)
+    got = {c.id: c for c in Q.check_glossaries(ctx)}
+    assert got["accuracy.glossary.weapons"].status == "pass"  # lower case in the file
+    counts = got["accuracy.glossary.weapons_counts"]
+    assert (counts.affected, counts.scope) == (1, types.height)
+    assert f"{doubled['n']:,} here, {2 * doubled['n']:,} in the glossary" in counts.details
+    cls = got["accuracy.glossary.weapon_class"]
+    assert cls.status == "info" and cls.affected == moved["n"]
+    assert f"{moved['WEAPONTYPE']}: {moved['WEAPONTYPECLASS']} here, SUPPORT there" in cls.details
+    assert "accuracy.glossary.weapon_weight" not in got  # this file has no weight column
+
+    air = got["accuracy.glossary.aircraft"]
+    assert air.status == "warn" and air.affected == absent["len"]
+    assert "'VALIDATED_ROOT'" in air.details and absent["AIRCRAFT_ROOT"] in air.details
+    assert "(0.00% of records are spelled as in the glossary)" in air.details
+    assert got["accuracy.glossary.aircraft_counts"].affected == 0  # listed twice, counted once
+    table = ctx.tables["dq_glossary_counts"].filter(pl.col("glossary") == "aircraft")
+    assert table.filter(pl.col("listed") == 2)["glossary_key"].to_list() == [
+        hyphen(twice["AIRCRAFT_ROOT"])
+    ]
+
+    sample = cfg.model_copy(deep=True)
+    sample.quality.data_fraction = 0.01
+    assert run(Q.check_glossaries, sample, clean)["accuracy.glossary.weapons_counts"].status == (
+        "skipped"
+    )
+    aircraft.write_bytes(b"\x00\x01")
+    assert run(Q.check_glossaries, cfg, clean)["accuracy.glossary.aircraft"].status == "skipped"
+
+
+# =========================================================================== coordinate formats
+FORMAT_CHECK = "validity.coord_format_precision"
+DMS, GRID8 = "DDMMSSN DDDMMSSE", "##ABC11112222"
+
+
+def test_coordinate_formats(ingested: Settings, clean: pl.DataFrame) -> None:
+    assert run(Q.check_coord_formats, ingested, clean)[FORMAT_CHECK].status == "skipped"
+    df = first(clean, 40, TGTORIGCOORDS="174230N1054618E", TGTORIGCOORDSFORMAT=DMS)
+    df = first(df, 10, TGTORIGCOORDS="174000N1054600E")  # seconds 00 twice: given to the minute
+    df = where(
+        df,
+        pl.col("TGTORIGCOORDSFORMAT").is_null(),
+        20,
+        TGTORIGCOORDS="49PCN09006700",  # an 8-digit grid reference that holds 6 digits
+        TGTORIGCOORDSFORMAT=GRID8,
+    )
+    df = where(df, pl.col("TGTORIGCOORDSFORMAT").is_null(), 5, TGTORIGCOORDSFORMAT="SOMETHING ELSE")
+    ctx = ctx_of(ingested, df)
+    c = {c.id: c for c in Q.check_coord_formats(ctx)}[FORMAT_CHECK]
+    assert c.status == "info" and (c.affected, c.scope) == (30, 60)
+    assert "25.00% written to 1,868 m" in c.details and "allows 10 m" in c.details
+    assert f"{clean.height - 60:,} coordinates have no format" in c.details
+    t = {r["format"]: r for r in ctx.tables["dq_coord_precision"].to_dicts()}
+    assert (t[DMS]["records"], t[DMS]["coarser_share"]) == (40, 0.25)
+    assert t[DMS]["precision_m"] == pytest.approx(31.133) and t[GRID8]["coarser_share"] == 1.0
+    assert t["SOMETHING ELSE"]["precision_m"] is None
+    no_column = clean.drop("TGTORIGCOORDSFORMAT")
+    assert run(Q.check_coord_formats, ingested, no_column)[FORMAT_CHECK].status == "skipped"
+    assert FORMAT_CHECK in run(Q.check_validity, ingested, df)
+
+
+# =========================================================================== Cambodia sites
+def write_sites(path: Path, rows: pl.DataFrame, north_deg: float = 0.0, days: int = 0) -> Path:
+    """Rows as the Cambodia file gives them: DATE with a clock time, LAT, LON."""
+    rows.select(
+        (pl.col("MSNDATE") + dt.timedelta(days=days)).dt.strftime("%Y/%m/%d 00:00:00.000").alias("DATE"),
+        (pl.col(LAT) + north_deg).alias("LAT"),
+        pl.col(LON).alias("LON"),
+        pl.lit("F4").alias("AIRCRAFT"),
+    ).write_csv(path)  # fmt: skip
+    return path
+
+
+def test_nearest_same_day() -> None:
+    a = (np.array([10, 10, 11]), np.array([12.0, 12.0, 12.0]), np.array([105.0, 106.0, 105.0]))
+    b = (np.array([10, 10, 12]), np.array([12.0, 12.009, 12.0]), np.array([105.5, 106.0, 105.0]))
+    km, i = Q.nearest_same_day(a, b)
+    assert i.tolist()[:2] == [0, 1]  # the nearest record of the day, however far
+    assert km[0] == pytest.approx(54.4, abs=0.1) and km[1] == pytest.approx(1.0, abs=0.01)
+    assert np.isinf(km[2])  # the same spot a day later is another strike
+    none = (np.array([]), np.array([]), np.array([]))
+    assert np.isinf(Q.nearest_same_day(a, none)[0]).all()
+    assert Q.nearest_same_day(none, b)[0].size == 0
+
+
+def test_cambodia_sites(ingested: Settings, clean: pl.DataFrame, tmp_path: Path) -> None:
+    assert Q.check_cambodia_sites(ctx_of(ingested, clean)) == []  # off in the fixture profile
+    ingested = ingested.model_copy(deep=True)
+    ingested.quality.cambodia_sites.enabled = True
+    key = ["MSNDATE", LAT, LON]
+    cam = clean.filter(pl.col("TGTCOUNTRY") == "CAMBODIA")
+    listed = cam.head(60)
+    # 15 of those strikes carry another country in the record
+    moved = listed.head(15).select(key).unique()
+    df = clean.join(moved.with_columns(pl.lit(True).alias("__moved")), on=key, how="left").with_columns(
+        pl.when(pl.col("__moved")).then(pl.lit("LAOS")).otherwise("TGTCOUNTRY").alias("TGTCOUNTRY")
+    ).drop("__moved")  # fmt: skip
+    n_moved = listed.join(moved, on=key, how="semi").height
+    still = df.filter(pl.col("TGTCOUNTRY") == "CAMBODIA")
+    in_file = still.join(listed.select(key).unique(), on=key, how="semi").height
+
+    cfg = edited(ingested, cambodia_sites=write_sites(tmp_path / "sites.csv", listed, 0.001))
+    ctx = ctx_of(cfg, df)
+    got = {c.id: c for c in Q.check_cambodia_sites(ctx)}
+    found = got["accuracy.cambodia_sites.found"]
+    assert found.status == "pass" and (found.affected, found.scope) == (0, 60)
+    assert "(median distance 111 m)" in found.observed  # a thousandth of a degree north
+    country = got["accuracy.cambodia_sites.country"]
+    assert (country.affected, country.scope) == (n_moved, 60) and "LAOS" in country.details
+    back = got["accuracy.cambodia_sites.records"]
+    assert (back.scope, back.scope - back.affected) == (still.height, in_file)
+    by_year = ctx.tables["dq_cambodia_sites"]
+    assert by_year["sites"].sum() == 60 and by_year["records"].sum() == still.height
+    assert ctx.facts["cambodia_sites"]["found"] == 60
+
+    # the same sites a day later, or three kilometres north, are not in the record
+    for name, kw in (("late.csv", {"days": 1}), ("far.csv", {"north_deg": 0.03})):
+        miss = edited(ingested, cambodia_sites=write_sites(tmp_path / name, listed, **kw))
+        c = run(Q.check_cambodia_sites, miss, df)["accuracy.cambodia_sites.found"]
+        assert c.status == "warn" and c.affected > 50, name
+
+    def status(cfg: Settings) -> str:
+        return run(Q.check_cambodia_sites, cfg, df)["accuracy.cambodia_sites.found"].status
+
+    assert status(edited(ingested, cambodia_sites=tmp_path / "absent.csv")) == "skipped"
+    sample = cfg.model_copy(deep=True)
+    sample.quality.data_fraction = 0.01
+    assert status(sample) == "skipped"  # a sample holds a share of the records
+    (tmp_path / "other.csv").write_text("a,b\n1,2\n")
+    assert status(edited(ingested, cambodia_sites=tmp_path / "other.csv")) == "skipped"
 
 
 # =========================================================================== drift

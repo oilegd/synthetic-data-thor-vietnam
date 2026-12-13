@@ -2,8 +2,10 @@
 
 ``thor release`` repacks ``data/processed/thor_filled/`` into one Parquet file per year
 (``year`` and ``month`` stored as columns, rows sorted by date and record id) under
-``data/processed/release/<card.name>/``. It writes the dataset card (``README.md``), the
-datasheet and the Croissant metadata for that layout, and checks the result:
+``data/processed/release/<card.name>/``. It adds one column for readers,
+``coord_precision_m``: the accuracy the recorded coordinate format allows. It writes the
+dataset card (``README.md``), the datasheet and the Croissant metadata for that layout, and
+checks the result:
 
 * the row counts per subset (original, each fill mode) match the filled store;
 * ``year`` and ``month`` agree with the mission date on every row;
@@ -31,6 +33,7 @@ from loguru import logger
 from thor_synth import __version__
 from thor_synth import card as C
 from thor_synth.config import Settings
+from thor_synth.geo import ORIG_FORMAT_COL, PRECISION_COL, coord_precision_expr
 from thor_synth.io import ID_COL, mark_stage, read_marker, require, stage_state
 
 STAGE = "release"
@@ -60,6 +63,24 @@ def resolve_repo_id(cfg: Settings, repo_id: str | None = None, api: Any = None) 
 
 
 # --------------------------------------------------------------------------- build
+def precision_column(cfg: Settings, names: list[str]) -> list[pl.Expr]:
+    """``coord_precision_m`` for the released files (nothing if the store has no format column).
+
+    The accuracy the recorded format allows, for coordinates that were recorded: null where
+    the coordinate is missing or came from the generator.
+    """
+    lat, lon = cfg.ingest.lat_column, cfg.ingest.lon_column
+    if any(c not in names for c in (ORIG_FORMAT_COL, lat, lon, "filled_columns")):
+        return []
+    recorded = (
+        pl.col(lat).is_not_null()
+        & pl.col(lon).is_not_null()
+        & ~pl.col("filled_columns").fill_null("").str.contains(lat, literal=True)
+    )
+    precision = coord_precision_expr(pl.col(ORIG_FORMAT_COL).cast(pl.String))
+    return [pl.when(recorded).then(precision).otherwise(None).alias(PRECISION_COL)]
+
+
 def write_data(cfg: Settings, out: Path) -> dict[str, Any]:
     """One zstd Parquet file per year, with year and month as columns."""
     src = cfg.paths.filled_dir
@@ -68,7 +89,10 @@ def write_data(cfg: Settings, out: Path) -> dict[str, Any]:
     lf = pl.scan_parquet(src / "**" / "*.parquet", hive_partitioning=True)
     stored = [c for c in lf.collect_schema().names() if c not in ("year", "month")]
     lf = lf.select(
-        *stored, pl.col("year").cast(pl.Int16), pl.col("month").cast(pl.Int8)
+        *stored,
+        *precision_column(cfg, stored),
+        pl.col("year").cast(pl.Int16),
+        pl.col("month").cast(pl.Int8),
     )  # same column order in every file
     years = sorted(lf.select(pl.col("year").unique()).collect()["year"].to_list())
     data = out / "data"

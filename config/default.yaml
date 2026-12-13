@@ -15,9 +15,11 @@ paths:
   log_dir: logs
   references_file: config/references.yaml   # published figures and reported gaps (with sources)
   external_dir: data/external                 # cached public reference data (git-ignored)
-  # Optional THOR glossaries (shipped with the Kaggle release); checks are skipped if absent.
+  # Optional reference files, fetched by `scripts/fetch_data.py`; their checks are skipped if
+  # a file is absent. The two THOR glossaries ship with the Kaggle release.
   weapons_glossary: data/raw/THOR_Vietnam_Weapons_Glossary.csv
   aircraft_glossary: data/raw/THOR_Vietnam_Aircraft_Glossary.csv
+  cambodia_sites: data/external/cambodia-sites-targeted-in-us-bombing-1965-1975.csv
 
 runtime:
   duckdb_memory_limit: 6GB           # DuckDB spills to disk beyond this
@@ -320,6 +322,19 @@ quality:
     countries: {SOUTH VIETNAM: Vietnam, NORTH VIETNAM: Vietnam, LAOS: Laos, CAMBODIA: Cambodia, THAILAND: Thailand}
     split: {NORTH VIETNAM: north, SOUTH VIETNAM: south}
     max_mismatch_share: 0.02
+  # Derived weapon class -> the class the weapons glossary files it under (others: same name).
+  glossary_classes: {GP_BOMB: BOMB, INCENDIARY: BOMB, CLUSTER: BOMB, MINE: BOMB, OTHER_BOMB: BOMB, GUIDED_BOMB: BOMB, NON_ORDNANCE: SUPPORT}
+  glossary_count_tolerance: 0.01     # a type's record count within this of the glossary's: the same
+  cambodia_sites:                    # another copy of the Cambodia strikes (paths.cambodia_sites)
+    enabled: true
+    url: https://data.opendevelopmentcambodia.net/dataset/402115c8-03aa-4ae3-8609-ae993632f941/resource/9cdd0783-9aec-4d9f-972d-680b804473f9/download/cambodia-sites-targeted-in-us-bombing-1965-1975.csv
+    source: "Open Development Cambodia, 'US bombing in Cambodia (1965-1975)', CC BY 3.0 IGO"
+    country: CAMBODIA
+    date_column: DATE
+    lat_column: LAT
+    lon_column: LON
+    max_km: 1.0                      # a site is found when a record of the same day lies this close
+    min_found_share: 0.95
   contract_partition_sample: null    # rows per partition validated by the pandera contract (null = all)
   contract_batch_rows: 250000        # whole partitions are validated together up to this many rows
 

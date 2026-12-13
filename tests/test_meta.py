@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import tomllib
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +120,54 @@ def test_generator_comparison_script(tmp_path: Path, monkeypatch: pytest.MonkeyP
     text = out.read_text(encoding="utf-8")
     assert text.count("| empty | not run |") == 2 and "thor synth-missions" in text
     assert mod.main([]) == 2
+
+
+def _script(name: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, REPO_ROOT / "scripts" / f"{name}.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_fetch_script_places_plain_and_zipped_files(tmp_path: Path) -> None:
+    mod = _script("fetch_data")
+    plain = tmp_path / "served" / "glossary.csv"
+    plain.parent.mkdir()
+    plain.write_bytes(b"A,B\r1,2\r")
+    zipped = tmp_path / "served" / "records.zip"
+    with zipfile.ZipFile(zipped, "w") as z:
+        z.writestr("records.csv", "ID\n1\n")
+    two = tmp_path / "served" / "two.zip"
+    with zipfile.ZipFile(two, "w") as z:
+        z.writestr("a.csv", "1")
+        z.writestr("b.csv", "2")
+
+    target = tmp_path / "data" / "raw" / "glossary.csv"
+    assert mod.fetch(plain.as_uri(), target) is True
+    assert target.read_bytes() == plain.read_bytes()  # bytes untouched: the reader copes with them
+    target.write_text("edited")
+    assert mod.fetch(plain.as_uri(), target) is False and target.read_text() == "edited"
+    assert (
+        mod.fetch(plain.as_uri(), target, force=True) and target.read_bytes() == plain.read_bytes()
+    )
+
+    records = tmp_path / "data" / "raw" / "records.csv"
+    assert mod.fetch(zipped.as_uri(), records) and records.read_text() == "ID\n1\n"
+    with pytest.raises(ValueError, match="one file"):
+        mod.fetch(two.as_uri(), tmp_path / "data" / "two.csv")
+    assert sorted(p.name for p in records.parent.iterdir()) == ["glossary.csv", "records.csv"]
+
+    cfg = load_config()
+    names = [t.name for _, t in mod.wanted(cfg)]
+    assert names == [
+        cfg.paths.weapons_glossary.name,
+        cfg.paths.aircraft_glossary.name,
+        cfg.paths.cambodia_sites.name,
+    ]
+    full = mod.wanted(cfg, records=True, dictionary=True)
+    assert [t.name for _, t in full][-2:] == [mod.RECORDS, mod.DICTIONARY]
+    assert all(u.startswith("https://") for u, _ in full)
 
 
 def test_citation_matches_the_package() -> None:

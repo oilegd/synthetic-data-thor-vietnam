@@ -67,6 +67,45 @@ def test_every_stage_uses_the_same_helpers() -> None:
     assert W.mercator is geo.mercator is maps.mercator
 
 
+def test_coordinate_formats_and_what_they_allow() -> None:
+    dms, dm, d3, d4 = "DDMMSSN DDDMMSSE", "DDMMN DDDMME", "DD.DDDN DDD.DDDE", "DD.DDDDN DDD.DDDDE"
+    g4, g6, g8 = "##ABC1122", "##ABC111222", "##ABC11112222"
+    rows = [  # original string, format, metres the format allows, written one step coarser?
+        ("174230N1054618E", dms, 31.133, False),
+        ("174000N1054600E", dms, 31.133, True),  # to the minute
+        ("174000N1054618E", dms, 31.133, False),  # one part only: could be the place itself
+        ("1743N10549E", dm, 1868.0, False),
+        ("1700N10500E", dm, 1868.0, True),
+        ("16233N106700E", d3, 112.0, False),
+        ("16230N106700E", d3, 112.0, True),
+        ("143701N1090930E", d4, 11.2, False),
+        ("48PWR7715", g4, 1000.0, False),
+        ("48PWR7010", g4, 1000.0, True),
+        ("48PXS925243", g6, 100.0, False),
+        ("48PXS920240", g6, 100.0, True),
+        ("49PCN09016702", g8, 10.0, False),
+        ("49PCN09006700", g8, 10.0, True),  # an 8-digit reference holding 6 digits
+        ("8PCN09006700", g8, 10.0, True),  # single-digit grid zone
+        ("48PXS925 530", None, None, None),  # no format stated
+        ("48PXS925530", "SOMETHING ELSE", None, None),
+        ("not a coordinate", dms, 31.133, None),
+        (None, dms, 31.133, None),
+    ]
+    df = pl.DataFrame(rows, schema=["orig", "format", "m", "coarser"], orient="row")
+    got = df.select(
+        geo.coord_precision_expr(pl.col("format")).alias("m"),
+        geo.coord_coarser_expr(pl.col("orig"), pl.col("format")).alias("coarser"),
+    )
+    assert got.schema == {"m": pl.Float32, "coarser": pl.Boolean}
+    assert got["m"].to_list() == pytest.approx(df["m"].to_list(), nan_ok=True)
+    assert got["coarser"].to_list() == df["coarser"].to_list()
+    names = [f.name for f in geo.COORD_FORMATS]
+    assert len(set(names)) == len(names) == 7
+    for f in geo.COORD_FORMATS:
+        assert f.coarser_m > f.precision_m
+        assert f.chance == pytest.approx(1 / 3600 if f.zeros == "00" else 0.01)
+
+
 def test_mercator() -> None:
     x, y = geo.mercator([0.0, 90.0, -90.0], [180.0, 0.0, 0.0])
     half = math.pi * geo.MERCATOR_RADIUS_M

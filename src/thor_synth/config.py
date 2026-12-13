@@ -40,6 +40,7 @@ class PathsCfg(_Strict):
     external_dir: Path = Path("data/external")
     weapons_glossary: Path = Path("data/raw/THOR_Vietnam_Weapons_Glossary.csv")
     aircraft_glossary: Path = Path("data/raw/THOR_Vietnam_Aircraft_Glossary.csv")
+    cambodia_sites: Path = Path("data/external/cambodia-sites-targeted-in-us-bombing-1965-1975.csv")
 
     # Derived locations (kept here so every module agrees on them).
     @property
@@ -428,6 +429,20 @@ class WeightsCfg(_Strict):
     max_overload_share: float = 0.01
 
 
+class CambodiaSitesCfg(_Strict):
+    """The record against another copy of the Cambodia strikes (`paths.cambodia_sites`)."""
+
+    enabled: bool = True
+    url: str | None = None  # where `scripts/fetch_data.py` gets the file
+    source: str = ""
+    country: str = "CAMBODIA"  # TGTCOUNTRY value the file corresponds to
+    date_column: str = "DATE"
+    lat_column: str = "LAT"
+    lon_column: str = "LON"
+    max_km: float = Field(1.0, gt=0)  # a site is found when a record of the same day is this close
+    min_found_share: float = 0.95
+
+
 class QualityCfg(_Strict):
     fail_on: Literal["error", "warn", "never"] = "never"
     examples: int = 5
@@ -473,6 +488,10 @@ class QualityCfg(_Strict):
     splink: SplinkCfg = Field(default_factory=SplinkCfg)
     boundaries: BoundariesCfg = Field(default_factory=BoundariesCfg)
     weights: WeightsCfg = Field(default_factory=WeightsCfg)
+    # derived weapon class -> the class the weapons glossary files it under (others: same name)
+    glossary_classes: dict[str, str] = Field(default_factory=dict)
+    glossary_count_tolerance: float = 0.01  # relative difference still called the same count
+    cambodia_sites: CambodiaSitesCfg = Field(default_factory=CambodiaSitesCfg)
     contract_partition_sample: int | None = None  # rows per partition validated (None = all)
     contract_batch_rows: int = 250_000  # partitions are validated together up to this size
 
