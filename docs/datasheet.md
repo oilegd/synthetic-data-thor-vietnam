@@ -16,7 +16,7 @@ Following *Datasheets for Datasets* (Gebru et al., Communications of the ACM 64(
 - **Synthetic rows.** 229,082 (`impute` 95,944, `rebalance` 20,000, `temporal_gap` 113,138), all with `is_synthetic = true`. Use `thor_synth.io.view(lf, 'real' | 'augmented' | 'synthetic')` to select a consistent subset; `augmented` never counts a record twice.
 - **Fields.** 97 stored columns plus the partition keys `year` and `month` (table below).
 - **Missing values.** 24.2% of the original records have no usable target coordinates (`is_valid_coord = false`); many other columns are sparse (`reports/data_quality.md`, completeness).
-- **Errors and noise.** The data-quality stage ran 92 checks: 2 failed, 18 warned. Exact and near duplicates were flagged, not removed (26,628 rows in duplicate groups).
+- **Errors and noise.** The data-quality stage ran 99 checks: 2 failed, 19 warned. Exact and near duplicates were flagged, not removed (26,628 rows in duplicate groups).
 - **Confidentiality.** Public historical records. No personal data; units and callsigns identify military formations.
 - **Sensitive content.** The records describe bombing of populated areas. Read them as evidence of harm, not as neutral logistics.
 

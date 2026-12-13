@@ -51,7 +51,7 @@
   "description": "THOR Vietnam: cleaned, quality-checked records with flagged gap filling. 4,670,420 original records from the USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil (1965-06-01 to 1975-12-09), cleaned and typed, with 229,082 flagged synthetic rows (impute 95,944, rebalance 20,000, temporal_gap 113,138) made locally with the MOSTLY AI SDK. Original rows are never modified. Not for unexploded-ordnance (UXO) clearance, demining, or any real-world targeting or safety decision.",
   "conformsTo": "http://mlcommons.org/croissant/1.0",
   "citeAs": "USAF Theater History of Operations Reports (THOR), Vietnam, published on data.mil; THOR_Vietnam_7_31_2013 export. Dataset version 1.1.0, built with thor-vietnam-synth 0.1.0.",
-  "datePublished": "2026-12-12",
+  "datePublished": "2026-12-14",
   "inLanguage": "en",
   "keywords": [
     "Vietnam War",

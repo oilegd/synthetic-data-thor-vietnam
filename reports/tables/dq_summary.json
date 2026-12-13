@@ -1,10 +1,10 @@
 {
   "counts": {
     "fail": 2,
-    "warn": 18,
-    "info": 17,
-    "skipped": 6,
-    "pass": 49
+    "warn": 19,
+    "info": 21,
+    "skipped": 4,
+    "pass": 53
   },
   "facts": {
     "flagged_months": [
@@ -74,6 +74,11 @@
         "0800",
         "0000"
       ]
+    },
+    "coord_formats": {
+      "with_format": 3540261,
+      "without_format": 28,
+      "written_coarser": 1024190
     },
     "duplicates_rows": 26628,
     "splink": {
@@ -198,6 +203,14 @@
       },
       "unobserved_levels": 0,
       "em_iterations": 17
+    },
+    "cambodia_sites": {
+      "sites": 115273,
+      "found": 115266,
+      "stated": 90096,
+      "median_m": 104.7182676235772,
+      "records": 147097,
+      "records_in_file": 125569
     },
     "rows": 4670420
   }
