@@ -965,7 +965,9 @@ def check_coord_formats(ctx: Ctx) -> list[Check]:
         }
     )
     total = int(df["records"].sum()) if df.height else 0
-    df = df.join(spec, on="format", how="left").sort("records", descending=True)
+    df = df.join(spec, on="format", how="left").sort(
+        ["records", "format"], descending=[True, False]
+    )
     listed = df.filter(pl.col("precision_m").is_not_null())
     scope = int(listed["records"].sum()) if listed.height else 0
     if not scope:
@@ -2728,7 +2730,9 @@ def check_glossaries(ctx: Ctx) -> list[Check]:
             code_key(pl.col(col)).alias("_k"),
             _upper(pl.col(col)).is_in(list(written)).alias("_as_written"),
         )
-        unknown = counts.filter(~pl.col("_k").is_in(list(known))).sort("len", descending=True)
+        unknown = counts.filter(~pl.col("_k").is_in(list(known))).sort(
+            ["len", col], descending=[True, False]
+        )
         bad = int(unknown["len"].sum()) if unknown.height else 0
         scope = int(counts["len"].sum())
         as_written = int(counts.filter(pl.col("_as_written"))["len"].sum())
@@ -2832,7 +2836,7 @@ def _glossary_counts(
         ref.join(counts.group_by("_k").agg(pl.col("len").sum().alias("records")), on="_k", how="left")
         .with_columns(pl.col("records").fill_null(0).cast(pl.Int64))
         .with_columns((pl.col("records") - pl.col("glossary_count")).alias("difference"))
-        .sort(pl.col("difference").abs(), descending=True)
+        .sort(pl.col("difference").abs(), "glossary_key", descending=[True, False])
     )  # fmt: skip
     tol = ctx.q.glossary_count_tolerance
     off = j.filter(pl.col("difference").abs() > tol * pl.col("glossary_count"))
@@ -2877,9 +2881,9 @@ def _glossary_classes(ctx: Ctx, gl: pl.DataFrame, kcol: str) -> Check:
     ctx.tables["dq_glossary_weapon_class"] = (
         j.group_by("class", "glossary_class", "agrees")
         .agg(pl.len().alias("weapon_types"), pl.col("records").sum())
-        .sort("records", descending=True)
+        .sort(["records", "class", "glossary_class"], descending=[True, False, False])
     )
-    off = j.filter(~pl.col("agrees")).sort("records", descending=True)
+    off = j.filter(~pl.col("agrees")).sort(["records", "WEAPONTYPE"], descending=[True, False])
     bad, scope = int(off["records"].sum()), int(j["records"].sum())
     return Check(
         "accuracy.glossary.weapon_class",
@@ -3029,7 +3033,7 @@ def check_cambodia_sites(ctx: Ctx) -> list[Check]:
     by_format = (
         hit.group_by("format")
         .agg(pl.len().alias("sites"), (pl.col("km").median() * 1000).alias("median_m"))
-        .sort("sites", descending=True)
+        .sort(["sites", "format"], descending=[True, False])
     )
     ctx.facts["cambodia_sites"] = {
         "sites": n,
