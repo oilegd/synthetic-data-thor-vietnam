@@ -1,5 +1,7 @@
 # Longer generator training, to measure what the 20-minute cap of the default profile costs:
-# the Medium model and caps that are not expected to bind. Hours of unattended training.
+# the Medium model and caps that are not expected to bind. About four hours unattended: on
+# the laptop the three stages below took 3 h 55 min, and training stopped by itself after
+# 208 of the 240 minutes.
 #
 # Outputs go to data/long/ and reports/long/, so the default run is never overwritten. The
 # sample, the seed and the held-out months are the default profile's: the two generators

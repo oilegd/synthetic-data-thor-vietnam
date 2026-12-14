@@ -167,7 +167,7 @@ uv run thor make-sample                             # 1% random line sample -> d
 uv run thor --config config/sample.yaml all         # outputs in data/sample/ and reports/sample/
 uv run thor --config config/fixture.yaml all        # 2,000 fake rows, about 10 minutes
 
-# longer generator training (hours; outputs in data/long/ and reports/long/, see config/long.yaml)
+# longer generator training (about 4 hours; outputs in data/long/ and reports/long/, see config/long.yaml)
 uv run thor --config config/long.yaml all --only ingest --only ml --only synth
 uv run python scripts/compare_generators.py config/default.yaml config/long.yaml
 
@@ -204,7 +204,9 @@ full file, on a laptop with 12 logical CPUs, 16 GB RAM and no GPU:
 (`synth.max_training_time`, 20 min; `missions.max_training_time`, 15 min per table), and
 `thor ml` by the time-boxed search (`ml.optuna.timeout_seconds`; a second run reuses the
 stored result and skips it). Lower them, or `synth.sample_size` and `missions.n_missions`,
-for a quicker run. No stage needs more than 8 GB, so a 16 GB laptop keeps headroom. Run long
+for a quicker run. The long profile ([`config/long.yaml`](config/long.yaml): ingest, `ml`
+with the stored search result, and `synth` with the Medium model) took 3 h 55 min and
+7.8 GB. No stage needs more than 8 GB, so a 16 GB laptop keeps headroom. Run long
 stages on mains power and keep the machine awake: a laptop that goes into standby pauses the
 run (`scripts/measure.py` blocks Windows standby while it measures), and on battery the same
 stages take several times longer.
@@ -288,6 +290,20 @@ records, however, keeps only 68% of the macro-F1 of one trained on real records.
 good enough to fill flagged holes, not to replace the record. Class and unit weight are no
 longer generated: the generator learns the weapon type and the two are looked up in the real
 records, so a synthetic row cannot contradict itself.
+
+**What the 20-minute cap costs.** [`config/long.yaml`](config/long.yaml) trains the Medium
+model on the same sample with a 4-hour cap. Training stopped by itself after 208 minutes,
+when the validation loss no longer improved:
+
+| generator | training | QA accuracy | discriminator AUC | TSTR / TRTR macro-F1 | phase consistent | DCR share |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| default: Small, 20-minute cap | 22 min, ended by the cap | 92.4% | 0.673 | 0.68 | 97.1% | 0.512 |
+| long: Medium, 240-minute cap | 208 min, stopped by itself | 94.9% | 0.566 | 0.79 | 99.1% | 0.515 |
+
+The larger model and about ten times the training time close 2.5 of the 6.3 points to the
+QA ceiling (98.7%) and a third of the TSTR gap; the copying indicator does not move. Model
+size and training time changed together, so the table cannot say which did how much. The
+fill, the evaluation and the released files below still come from the 20-minute generator.
 
 `thor fill` then writes `data/processed/thor_filled/`: the 4,670,420 original rows, unchanged,
 plus 229,082 synthetic rows flagged with `is_synthetic`, `fill_mode` and `filled_columns`:
@@ -623,8 +639,10 @@ is the owner's decision:
     calibration rows; calibrated on 1971, no variant keeps it for every class in 1972–75;
   * MOSTLY AI training on a CPU is capped (20 minutes for `thor synth`, 15 minutes per table
     for `thor synth-missions`), so the generators are not tuned to convergence.
-    [`config/long.yaml`](config/long.yaml) trains a larger model for hours in its own
-    directories, and `scripts/compare_generators.py` sets the two side by side.
+    [`config/long.yaml`](config/long.yaml) trains a larger model to convergence in its own
+    directories (3.5 hours), and `scripts/compare_generators.py` sets the two side by side:
+    QA accuracy rises from 92.4% to 94.9% and the TSTR share from 68% to 79%. The fill and
+    the released files were not rebuilt with that generator.
 
 ## Credits and licence
 

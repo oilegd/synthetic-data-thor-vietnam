@@ -465,6 +465,42 @@ LightGBM setup of the ML stage: the same feature spec, the tuned parameters and 
 early-stopping split taken from the respective training source. Both models are scored on
 the real holdout.
 
+**What the 20-minute cap costs.** `config/long.yaml` trains `MOSTLY_AI/Medium` with a
+240-minute cap in its own directories. The sample, the seed, the holdout rows and the
+held-out months are those of the default profile, and TSTR uses the same classifier
+parameters (the stored search result is copied to the long profile), so TRTR is the same
+number in both runs. `scripts/compare_generators.py` reads the two summaries:
+
+| | default | long |
+| --- | ---: | ---: |
+| model | Small | Medium |
+| training | 22 min, 11 epochs, ended by the cap | 208 min, 78 epochs, stopped by itself |
+| QA accuracy, overall (ceiling 98.7%) | 92.4% | 94.9% |
+| QA accuracy, one / two / three columns | 96.1% / 92.7% / 88.6% | 97.3% / 95.0% / 92.3% |
+| discriminator AUC, training vs synthetic | 0.673 | 0.566 |
+| TSTR macro-F1 (TRTR 0.539) | 0.369 | 0.427 |
+| TSTR / TRTR | 0.68 | 0.79 |
+| campaign phase consistent with the date | 97.1% | 99.1% |
+| DCR share / exact matches with training rows | 0.512 / 0.1% | 0.515 / 0.1% |
+| generating 159,997 rows | 73 s | 183 s |
+
+The long run was not ended by its cap. The engine lowered the learning rate four times and
+stopped at epoch 78, five epochs after its best validation loss (41.02 at epoch 73); the
+loss had been flat since about epoch 65. This is what the Medium model reaches on this
+sample, and more time would not move it. The gain is largest where the default generator
+is weakest, in three-column accuracy and in the discriminator, and the two copying
+indicators stay where they were.
+
+Model size and training time changed together, so the scores cannot be divided between
+them. The engine's validation loss gives a hint: after 20 minutes the Medium model stood at
+42.29 (7 epochs) and the Small one at 43.44 (11 epochs), and the Medium model then fell to
+41.02. Size helps from the first minutes, and time adds about as much again. A run of the
+Small model with the long cap would settle it (`config/long.yaml` says how).
+
+Only the `synth` stage ran on the long profile. The fill, the evaluation of section 10 and
+the released files still use the default generator, so whether the better generator also
+imputes better is not measured here.
+
 **Library adaptations (read from the installed source):**
 
 * `mostlyai.qa.report` is keyword-only
